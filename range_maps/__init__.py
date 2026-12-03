@@ -8,6 +8,7 @@ from .choose import tail_shape, find_valley, suggest
 from . import targets
 from .targets import Target, Napier, NapierG, Tanh, Arctan, HalfAngle, Cayley, convert
 from .targets import Probability as ProbabilityTarget
+from .polar import PolarMap
 from .relators import (selfnorm_exponents, selfnorm_relation, conjugate, translate_f, scale_f, exceed)
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

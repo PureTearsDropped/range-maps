@@ -144,6 +144,27 @@ def test_convert_between_targets():
         assert np.allclose(T.convert(y, A, B), T.convert(y, A, B, closed=False), atol=1e-9), (s, d)
 
 
+def test_polar():
+    from range_maps import targets as T
+    z = R.normal(0, 3, 500) + 1j * R.normal(0, 3, 500); z[:3] = [0, 1e-9, 1e9]
+    m = rm.PolarMap().fit(z)                                                                    # 既定: 円板
+    w = m.forward(z)
+    assert np.all(np.abs(w) < 1 + 1e-12) and abs(w[0]) == 0                                     # 0 → 中心
+    assert abs(abs(w[2]) - 1) < 1e-6                                                             # ∞ → 縁
+    assert np.allclose(np.angle(w[3:]), np.angle(z[3:]))                                          # 位相はそのまま
+    assert np.allclose(m.inverse(w[3:]), z[3:], rtol=1e-6)                                       # 往復
+    assert m.inverse(w[:1])[0] == 0
+    med = np.median(np.abs(z[z != 0])); assert abs(abs(m.forward(np.array([med + 0j]))[0]) - 0.5) < 1e-9   # 中央値の大きさ → 半径 ½
+    i1, i2 = R.integers(3, 500, 50), R.integers(3, 500, 50)                                      # 掛け算が保たれる
+    assert np.allclose(m.inverse(m.mul(w[i1], w[i2])), z[i1] * z[i2], rtol=1e-6)
+    a = rm.PolarMap(target=T.Napier()).fit(z); wa = a.forward(z[3:])                              # 円環 1 < |w| < e
+    assert np.all((np.abs(wa) > 1) & (np.abs(wa) < math.e)) and np.allclose(a.inverse(wa), z[3:], rtol=1e-6)
+    try:
+        rm.PolarMap(target=T.Tanh()); assert False
+    except ValueError:
+        pass
+
+
 def test_torch_parity():
     try:
         import torch
@@ -160,6 +181,8 @@ def test_torch_parity():
     for t in T.ALL:
         a = t.forward(torch.tensor(x[::5])); b = t.forward(x[::5])
         assert np.allclose(a.numpy(), b, atol=1e-12), t.name
+    z = R.normal(size=50) + 1j * R.normal(size=50); m = rm.PolarMap().fit(z)
+    assert np.allclose(m.forward(torch.tensor(z)).numpy(), m.forward(z), atol=1e-12)
 
 
 if __name__ == '__main__':

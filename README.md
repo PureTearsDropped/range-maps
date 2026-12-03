@@ -73,6 +73,18 @@ self-relation goes to the self-relation, ends to ends, and composition is preser
 have closed forms that skip x: probability ↔ tanh `y = 2p − 1`, tanh ↔ half-angle
 `y = tan(θ/2 − π/4)`, half-angle ↔ Cayley `z = −e^{iθ}`. Napier has none (it goes through x).
 
+## Complex values (`PolarMap`)
+
+Cartesian a + ib closes under addition (two additive faces), polar r·e^{iθ} under
+multiplication (the multiplicative face), and log z = log r + iθ is the additive face of
+multiplication — the form complex relators use. The magnitude r ∈ (0, ∞) can be mapped to an
+interval; the phase θ lives on a circle with no ends and is kept as it is. `PolarMap(row,
+target)` maps z = r·e^{iθ} to w = target(row(r))·e^{iθ}: with `ProbabilityTarget` the plane goes
+into the unit disk (0 → centre, ∞ → rim), with `Napier` into the annulus 1 < |w| < e. Zero has
+no direction: its phase is read as 0 (the reserved `arg 0 = 0`), and in the disk it is the single
+centre point. `mul` multiplies in the mapped space (magnitudes multiply, phases add); `inverse`
+returns z. Only real targets whose lower end is ≥ 0 can carry a radius.
+
 ## Relators (relations between mapped values)
 
 - **Self-relation normalization**: `selfnorm_relation(li, lj, e1, e2, lr)` = a(ℓ_i − ℓ_j) + ℓ_r with
@@ -91,10 +103,11 @@ For example, total-arith-cuda's `(value, flag)` numbers can carry the mapped val
 their own flags, while `outside`/`exceed` here say whether a value left its range.
 
 ```bash
-python tests/test_range_maps.py        # 12 checks (round trips, landmarks, ends, targets, conversions, conjugation, torch parity)
+python tests/test_range_maps.py        # 13 checks (round trips, landmarks, ends, targets, conversions, polar, conjugation, torch parity)
 python examples/ex1_rows.py            # where median, seen ends and beyond-range values land, per distribution
 python examples/ex2_faces_and_relators.py
 python examples/ex3_targets.py         # the same values through every target; closed compositions
+python examples/ex4_polar.py           # complex plane into the disk / annulus; multiplication kept
 ```
 
 ---
@@ -113,6 +126,9 @@ python examples/ex3_targets.py         # the same values through every target; c
   確率（オッズの積）・tanh（速度の足し算の形）・半角・ケーリーで、ネイピアは閉じない（だから「繋ぐのは n、読むのは f」）。
   写し先どうしは `convert(y, src, dst)` で相互に写せる。どれも x = log n の別の座標なので、写像は合成を保つ同型
   （自己関係 → 自己関係・端 → 端）。閉じた式がある組: 確率 ↔ tanh は y = 2p − 1、tanh ↔ 半角は y = tan(θ/2 − π/4)、半角 ↔ ケーリーは z = −e^{iθ}。
+- **複素数の行** `PolarMap`: 直交形 a + ib は足し算で、極形式 r·e^{iθ} は掛け算で閉じ、log z = log r + iθ が複素数の k の顔（C 型の関係子が使う形）。
+  大きさだけを行と写し先で写し、位相（端のない円の量）はそのまま持つ。確率の写し先なら複素平面が単位円板に（0 → 中心・∞ → 縁）、
+  ネイピアなら円環 1 < |w| < e に。0 には向きがないので位相は 0 と読む（予約語 arg 0 = 0）。写した先の掛け算 `mul` と逆写像を持つ。
 - **選び方の目安** `suggest`: 裾が切れる量は累積分布、重い裾の正の量は中央値で尺度を決める `Positive`、ふた山は累積分布で一山に。
   端の推定は推定でしかない（正規分布の裾が有限に見えることがある）。
 - **関係子の側**: 自己関係 2 への正規化、顔を移すときの共役（端は動かない・2 は伸縮の不動点・負の伸縮は 1 と e の入れ替え = 否定）、
