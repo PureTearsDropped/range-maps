@@ -85,6 +85,15 @@ no direction: its phase is read as 0 (the reserved `arg 0 = 0`), and in the disk
 centre point. `mul` multiplies in the mapped space (magnitudes multiply, phases add); `inverse`
 returns z. Only real targets whose lower end is ≥ 0 can carry a radius.
 
+**Split-complex numbers (`SplitPolarMap`, j² = +1).** With light-cone coordinates u = a + b,
+w = a − b, multiplication is componentwise — two multiplicative faces side by side; u/w = e^{2φ}
+is this package's n (a squared Doppler factor) and uw = ρ² the norm. z = ρ·e^{jφ} splits into a
+sector (sign u, sign w), a magnitude ρ and a rapidity φ. Unlike a complex phase, φ lives on a
+line, so it maps to an interval too: the default `Tanh` target gives the velocity v = tanh φ =
+b/a, with ends ±1 = light speed. Points on the light cone (u = 0 or w = 0) are zero divisors; they
+go to the ends (ρ → lower end, v → ±1) and `outside` = 1. This is the 1 + 1 Lorentz boost: the
+`Tanh` target's closed composition (a + b)/(1 + ab) is relativistic velocity addition.
+
 ## Relators (relations between mapped values)
 
 - **Self-relation normalization**: `selfnorm_relation(li, lj, e1, e2, lr)` = a(ℓ_i − ℓ_j) + ℓ_r with
@@ -103,7 +112,7 @@ For example, total-arith-cuda's `(value, flag)` numbers can carry the mapped val
 their own flags, while `outside`/`exceed` here say whether a value left its range.
 
 ```bash
-python tests/test_range_maps.py        # 13 checks (round trips, landmarks, ends, targets, conversions, polar, conjugation, torch parity)
+python tests/test_range_maps.py        # 14 checks (round trips, landmarks, ends, targets, conversions, polar, split-complex, conjugation, torch parity)
 python examples/ex1_rows.py            # where median, seen ends and beyond-range values land, per distribution
 python examples/ex2_faces_and_relators.py
 python examples/ex3_targets.py         # the same values through every target; closed compositions
@@ -129,6 +138,9 @@ python examples/ex4_polar.py           # complex plane into the disk / annulus; 
 - **複素数の行** `PolarMap`: 直交形 a + ib は足し算で、極形式 r·e^{iθ} は掛け算で閉じ、log z = log r + iθ が複素数の k の顔（C 型の関係子が使う形）。
   大きさだけを行と写し先で写し、位相（端のない円の量）はそのまま持つ。確率の写し先なら複素平面が単位円板に（0 → 中心・∞ → 縁）、
   ネイピアなら円環 1 < |w| < e に。0 には向きがないので位相は 0 と読む（予約語 arg 0 = 0）。写した先の掛け算 `mul` と逆写像を持つ。
+- **分解型複素数の行** `SplitPolarMap`（j² = +1）: 光円錐の座標 u = a + b, w = a − b で掛け算は成分ごと（n の顔が二本）。u/w = e^{2φ} が n（ドップラー因子の 2 乗）。
+  扇形・大きさ ρ・ラピディティ φ に分け、φ は直線の量なので区間へ写せる（既定の tanh で速度 v = tanh φ = b/a、端 ±1 = 光速）。光円錐の上は零因子で、
+  端へ写り outside = 1。tanh の写し先の閉じた合成 (a + b)/(1 + ab) は相対論の速度の足し算＝ 1 + 1 次元のローレンツ変換。
 - **選び方の目安** `suggest`: 裾が切れる量は累積分布、重い裾の正の量は中央値で尺度を決める `Positive`、ふた山は累積分布で一山に。
   端の推定は推定でしかない（正規分布の裾が有限に見えることがある）。
 - **関係子の側**: 自己関係 2 への正規化、顔を移すときの共役（端は動かない・2 は伸縮の不動点・負の伸縮は 1 と e の入れ替え = 否定）、

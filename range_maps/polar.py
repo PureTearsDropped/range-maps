@@ -66,3 +66,70 @@ class PolarMap:
     def outside(self, z):
         r, _ = _abs_angle(z)
         return self.row.outside(r)
+
+
+# ---------------------------------------------------------------- 分解型複素数（j² = +1）
+def split_mul(ab1, ab2):
+    """(a1 + j b1)(a2 + j b2) = (a1 a2 + b1 b2) + j (a1 b2 + a2 b1)。最後の軸が (a, b)。"""
+    a1, b1 = ab1[..., 0], ab1[..., 1]; a2, b2 = ab2[..., 0], ab2[..., 1]
+    xp = _xp(a1)
+    return xp.stack([a1 * a2 + b1 * b2, a1 * b2 + a2 * b1], -1)
+
+
+class SplitPolarMap:
+    """分解型複素数 z = a + jb（最後の軸 (a, b)）を、扇形・大きさ・ラピディティに分けて写す。
+
+         光円錐の座標 u = a + b, w = a − b（掛け算は成分ごと）。扇形 = (sign u, sign w)。
+         大きさ ρ = √|u w|、ラピディティ φ = ½ log(|u| / |w|)（未来の円錐の内側では φ = artanh(b/a)）。
+         ρ は行と写し先で、φ は x = 2φ = log(|u|/|w|)（= n の顔: ドップラー因子の 2 乗の log）として実数の写し先で写す。
+         既定の φ の写し先は Tanh → v = tanh φ（速度, 端 ±1 = 光速）。複素数の位相（円）と違い、φ は直線なので区間へ写せる。
+         光円錐の上（u = 0 か w = 0）は零因子: ρ は下の端、φ は ±∞（速度 ±1）、outside = 1。
+       forward(ab) → (su, sw, R, V)、inverse(su, sw, R, V) → ab、mul（写した先の掛け算: 扇形の符号は掛け・ρ は掛け・φ は足す）。"""
+    def __init__(self, row=None, target=None, phi_target=None):
+        from .targets import Tanh
+        self.row = row if row is not None else Positive()
+        self.target = target if target is not None else ProbabilityTarget()
+        self.phi_target = phi_target if phi_target is not None else Tanh()
+        lo = self.target.ends[0]
+        if isinstance(lo, complex) or lo is None or lo < 0:
+            raise ValueError(f'{self.target.name}: 大きさにできるのは端が 0 以上の実数の写し先')
+
+    @staticmethod
+    def lightcone(ab):
+        return ab[..., 0] + ab[..., 1], ab[..., 0] - ab[..., 1]
+
+    def fit(self, ab):
+        u, w = self.lightcone(np.asarray(ab, dtype=np.float64)); rho = np.sqrt(np.abs(u * w))
+        self.row.fit(rho[rho > 0])
+        return self
+
+    def forward(self, ab):
+        u, w = self.lightcone(ab); xp = _xp(u)
+        su, sw = xp.sign(u), xp.sign(w)
+        null = (u == 0) | (w == 0)
+        au, aw = xp.where(null, xp.ones_like(u), xp.abs(u)), xp.where(null, xp.ones_like(w), xp.abs(w))
+        R = self.target.forward(self.row.logn(xp.sqrt(au * aw)))
+        R = xp.where(null, xp.full_like(R, float(self.target.ends[0])), R)
+        x = xp.log(au) - xp.log(aw)                                          # 2φ
+        V = self.phi_target.forward(x)
+        lo, hi = self.phi_target.ends
+        V = xp.where(u == 0, xp.where(w == 0, xp.full_like(V, float(self.phi_target.self_value)), xp.full_like(V, float(lo))),
+                     xp.where(w == 0, xp.full_like(V, float(hi)), V))       # 光円錐: φ → ∓∞
+        su = xp.where(u == 0, xp.ones_like(su), su); sw = xp.where(w == 0, xp.ones_like(sw), sw)
+        return su, sw, R, V
+
+    def inverse(self, su, sw, R, V):
+        xp = _xp(R); lo = float(self.target.ends[0])
+        at_lo = R <= lo
+        rho = self.row.x_of_logn(self.target.inverse(xp.where(at_lo, xp.full_like(R, lo + 1e-12), R)))
+        rho = xp.where(at_lo, xp.zeros_like(rho), rho)
+        x = self.phi_target.inverse(V)
+        u = su * rho * xp.exp(x / 2); w = sw * rho * xp.exp(-x / 2)
+        return xp.stack([(u + w) / 2, (u - w) / 2], -1)
+
+    def mul(self, m1, m2):
+        return self.forward(split_mul(self.inverse(*m1), self.inverse(*m2)))
+
+    def outside(self, ab):
+        u, w = self.lightcone(ab); xp = _xp(u)
+        return xp.where((u == 0) | (w == 0), xp.ones_like(u), xp.zeros_like(u))   # 零因子（光円錐の上）

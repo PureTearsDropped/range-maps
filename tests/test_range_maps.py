@@ -70,9 +70,10 @@ def test_cdf_one_hump_and_ends():
 
 
 def test_tail_ends():
+    R = np.random.default_rng(7)                                                # 他のテストの乱数の消費に左右されないように
     u = R.uniform(-2, 2, 20000)
     t = rm.TailCDF().fit(u)
-    assert abs(t.ends[0] + 2) < 0.01 and abs(t.ends[1] - 2) < 0.01           # 一様: 端 ±2
+    assert abs(t.ends[0] + 2) < 0.02 and abs(t.ends[1] - 2) < 0.02           # 一様: 端 ±2（20000 点・8 種の乱数で ずれ最大 0.012）
     assert t.outside(np.array([3.0]))[0] > 0 and t.outside(np.array([1.0]))[0] == 0
     p = R.pareto(1.5, 20000) + 0.5
     s = rm.tail_shape(p, 'hi'); assert s['xi'] > 0.3 and s['end'] == math.inf  # 重い裾: 端は ∞
@@ -163,6 +164,24 @@ def test_polar():
         rm.PolarMap(target=T.Tanh()); assert False
     except ValueError:
         pass
+
+
+def test_split_polar():
+    ab = R.normal(0, 3, (600, 2))
+    m = rm.SplitPolarMap().fit(ab)
+    su, sw, Rr, V = m.forward(ab)
+    assert np.allclose(m.inverse(su, sw, Rr, V), ab, atol=1e-8)                                 # 往復（四つの扇形すべて）
+    fut = (ab[:, 0] > np.abs(ab[:, 1]))                                                          # 未来の円錐の内側: v = b/a
+    assert np.allclose(V[fut], ab[fut, 1] / ab[fut, 0], atol=1e-12)
+    assert np.all(np.abs(V) < 1) and np.all((Rr > 0) & (Rr < 1))                               # 速度は ±1（光速）の内側
+    i1, i2 = R.integers(0, 600, 80), R.integers(0, 600, 80)                                      # 掛け算が保たれる
+    m1 = tuple(t[i1] for t in (su, sw, Rr, V)); m2 = tuple(t[i2] for t in (su, sw, Rr, V))
+    assert np.allclose(m.inverse(*m.mul(m1, m2)), rm.split_mul(ab[i1], ab[i2]), rtol=1e-6, atol=1e-8)
+    null = np.array([[1.0, 1.0], [2.0, -2.0], [0.0, 0.0]])                                       # 光円錐の上 = 零因子
+    nu, nw, nR, nV = m.forward(null)
+    assert np.allclose(nV, [1.0, -1.0, 0.0]) and np.allclose(nR, 0) and np.all(m.outside(null) == 1)
+    assert np.all(m.outside(ab) == 0)
+    assert np.allclose(rm.split_mul(null[:1], null[1:2]), 0)                                     # 零因子どうしの積は 0
 
 
 def test_torch_parity():
