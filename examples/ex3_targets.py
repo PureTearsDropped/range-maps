@@ -27,3 +27,9 @@ p = np.random.default_rng(0).pareto(1.5, 20000) + 0.5; m = rm.Positive().fit(p)
 probe = np.array([np.median(p), p.max(), 10 * p.max(), 100 * p.max()])
 for t in [T.Tanh(), T.Arctan()]:
     y = m.to(t, probe); print(f'  {t.name:22s} 中央値 / 見た最大 / ×10 / ×100 →', np.round(y, 5), '  端までの残り', np.round(t.ends[1] - y[1:], 5))
+
+print('\n写し先どうしの写像（同型: 自己関係 → 自己関係, 合成を保つ）:')
+y = T.Probability().forward(np.array([0.0, math.log(2), math.log(8)]))
+print('  確率', np.round(y, 4), '→ tanh', np.round(rm.convert(y, T.Probability(), T.Tanh()), 4),
+      '→ 半角', np.round(rm.convert(rm.convert(y, T.Probability(), T.Tanh()), T.Tanh(), T.HalfAngle()), 4),
+      '→ ネイピア', np.round(rm.convert(y, T.Probability(), T.Napier()), 4))

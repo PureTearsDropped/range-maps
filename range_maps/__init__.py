@@ -6,7 +6,7 @@ from .rows import (RangeMap, RealLine, Positive, NonNegative, Probability, Inter
                    EmpiricalCDF, TailCDF, gpd_pwm)
 from .choose import tail_shape, find_valley, suggest
 from . import targets
-from .targets import Target, Napier, NapierG, Tanh, Arctan, HalfAngle, Cayley
+from .targets import Target, Napier, NapierG, Tanh, Arctan, HalfAngle, Cayley, convert
 from .targets import Probability as ProbabilityTarget
 from .relators import (selfnorm_exponents, selfnorm_relation, conjugate, translate_f, scale_f, exceed)
 

@@ -101,3 +101,27 @@ class Cayley(Target):
 
 
 ALL = [Napier(), NapierG(), Probability(), Tanh(), Arctan(), HalfAngle(), Cayley()]
+
+
+# ---------------------------------------------------------------- 写し先どうしの写像
+# どの写し先も x = log n ∈ (−∞, ∞)（足し算の群）の別の座標。だから写し先どうしの写像は「x に戻して写す」で必ず決まり、
+# 合成（関係を繋ぐ）を保つ同型になる: 自己関係 → 自己関係、端 → 端。閉じた式がある組は x を経由しない。
+def _p_to_tanh(p): return 2 * p - 1
+def _tanh_to_p(y): return (y + 1) / 2
+def _tanh_to_half(y): return 2 * _xp(y).arctan(y) + math.pi / 2          # y = tan(θ/2 − π/4)
+def _half_to_tanh(t): return _xp(t).tan(t / 2 - math.pi / 4)
+def _half_to_cayley(t):
+    xp = _xp(t); return -Cayley._cplx(xp, xp.cos(t), xp.sin(t))         # z = −e^{iθ}
+def _cayley_to_half(z):
+    xp = _xp(z); return xp.arctan2(-z.imag, -z.real) % (2 * math.pi)    # θ = arg(−z) ∈ (0, π)
+
+_CLOSED = {('Probability', 'Tanh'): _p_to_tanh, ('Tanh', 'Probability'): _tanh_to_p,
+           ('Tanh', 'HalfAngle'): _tanh_to_half, ('HalfAngle', 'Tanh'): _half_to_tanh,
+           ('HalfAngle', 'Cayley'): _half_to_cayley, ('Cayley', 'HalfAngle'): _cayley_to_half}
+
+
+def convert(y, src, dst, closed=True):
+    """写し先 src の値 y を写し先 dst へ。閉じた式がある組はそれを、無ければ x（= log n）を経由する。"""
+    key = (type(src).__name__, type(dst).__name__)
+    if closed and key in _CLOSED: return _CLOSED[key](y)
+    return dst.forward(src.inverse(y))

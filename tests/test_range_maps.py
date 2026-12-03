@@ -126,6 +126,24 @@ def test_targets():
     assert np.allclose(m.from_(rm.Tanh(), m.to(rm.Tanh(), v)), v)                               # 行 × 写し先
 
 
+def test_convert_between_targets():
+    from range_maps import targets as T
+    x1, x2 = R.normal(0, 2, 300), R.normal(0, 2, 300)
+    for a in T.ALL:
+        for b in T.ALL:
+            y = a.forward(x1); z = T.convert(y, a, b)
+            assert np.allclose(z, b.forward(x1), atol=1e-6), (a.name, b.name)                  # 同じ x の像へ
+            assert np.allclose(T.convert(a.forward(np.array(0.0)), a, b), b.self_value, atol=1e-9)   # 自己関係 → 自己関係
+            # 合成を保つ（同型）: convert(a の合成) = b の合成(convert, convert)
+            lhs = T.convert(a.compose(a.forward(x1), a.forward(x2)), a, b)
+            rhs = b.compose(T.convert(a.forward(x1), a, b), T.convert(a.forward(x2), a, b))
+            assert np.allclose(lhs, rhs, atol=1e-5), (a.name, b.name)
+    # 閉じた式と x 経由が一致
+    for (s, d) in T._CLOSED:
+        A, B = getattr(T, s)(), getattr(T, d)(); y = A.forward(x1)
+        assert np.allclose(T.convert(y, A, B), T.convert(y, A, B, closed=False), atol=1e-9), (s, d)
+
+
 def test_torch_parity():
     try:
         import torch

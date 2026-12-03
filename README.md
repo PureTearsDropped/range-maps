@@ -67,6 +67,12 @@ Napier face reads in f and composes in n. `Cayley` turns a positive value into a
 what complex relators consume. Every target also has `conjugate(T)` (move a map on x into the
 target; ends never move under translations).
 
+**Between targets.** All targets are coordinates of the same additive group x = log n, so
+`convert(y, src, dst)` always exists (back to x, then forward) and is an isomorphism: the
+self-relation goes to the self-relation, ends to ends, and composition is preserved. Some pairs
+have closed forms that skip x: probability ↔ tanh `y = 2p − 1`, tanh ↔ half-angle
+`y = tan(θ/2 − π/4)`, half-angle ↔ Cayley `z = −e^{iθ}`. Napier has none (it goes through x).
+
 ## Relators (relations between mapped values)
 
 - **Self-relation normalization**: `selfnorm_relation(li, lj, e1, e2, lr)` = a(ℓ_i − ℓ_j) + ℓ_r with
@@ -85,7 +91,7 @@ For example, total-arith-cuda's `(value, flag)` numbers can carry the mapped val
 their own flags, while `outside`/`exceed` here say whether a value left its range.
 
 ```bash
-python tests/test_range_maps.py        # 11 checks (round trips, landmarks, ends, targets, conjugation, torch parity)
+python tests/test_range_maps.py        # 12 checks (round trips, landmarks, ends, targets, conversions, conjugation, torch parity)
 python examples/ex1_rows.py            # where median, seen ends and beyond-range values land, per distribution
 python examples/ex2_faces_and_relators.py
 python examples/ex3_targets.py         # the same values through every target; closed compositions
@@ -105,6 +111,8 @@ python examples/ex3_targets.py         # the same values through every target; c
   (−1, 1)（tanh）、(−π/2, π/2)（arctan, 端へ 1/k でゆっくり）、(0, π)（半角 2·arctan n）、単位円（ケーリー変換, n → 0 で −1・n → ∞ で +1・自己関係は −i）。
   自己関係の値は写し先ごとに 2・log 2・½・0・π/2・−i と違うが、どれも基準（n = 1）の像。関係を繋ぐ（n の掛け算）計算が区間の中で閉じるのは
   確率（オッズの積）・tanh（速度の足し算の形）・半角・ケーリーで、ネイピアは閉じない（だから「繋ぐのは n、読むのは f」）。
+  写し先どうしは `convert(y, src, dst)` で相互に写せる。どれも x = log n の別の座標なので、写像は合成を保つ同型
+  （自己関係 → 自己関係・端 → 端）。閉じた式がある組: 確率 ↔ tanh は y = 2p − 1、tanh ↔ 半角は y = tan(θ/2 − π/4)、半角 ↔ ケーリーは z = −e^{iθ}。
 - **選び方の目安** `suggest`: 裾が切れる量は累積分布、重い裾の正の量は中央値で尺度を決める `Positive`、ふた山は累積分布で一山に。
   端の推定は推定でしかない（正規分布の裾が有限に見えることがある）。
 - **関係子の側**: 自己関係 2 への正規化、顔を移すときの共役（端は動かない・2 は伸縮の不動点・負の伸縮は 1 と e の入れ替え = 否定）、
