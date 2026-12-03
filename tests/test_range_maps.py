@@ -184,6 +184,55 @@ def test_split_polar():
     assert np.allclose(rm.split_mul(null[:1], null[1:2]), 0)                                     # 零因子どうしの積は 0
 
 
+def test_quad_polar():
+    R = np.random.default_rng(11)
+    for M, g in [(2, None), (2, (1,)), (4, None), (4, (-1, 1)), (8, (-1, -1, 1)), (16, None)]:
+        E = np.eye(M); X = R.normal(0, 2, (400, M))
+        # 二次代数: v² は実数（−q(v)）
+        v = X.copy(); v[:, 0] = 0; sq = rm.cd_prod(v, v, g)
+        assert np.allclose(sq[:, 1:], 0, atol=1e-9), (M, g)
+        m = rm.QuadPolarMap(M, g).fit(X); out = m.forward(X)
+        assert np.allclose(m.inverse(out), X, atol=1e-6), (M, g)                                # 往復
+        if g is None or all(x == -1 for x in g):
+            assert np.all(out['kind'][np.linalg.norm(X[:, 1:], axis=1) > 0] == 1), (M, g)       # 普通の型は楕円だけ
+        elif M == 2:
+            assert np.all(out['kind'] == -1), (M, g)                                            # 分解型複素数は虚部が j 一本 = 双曲だけ
+        else:
+            assert set(np.unique(out['kind'])) >= {-1, 1}, (M, g)                              # 4 次元以上の分解型は楕円と双曲が混ざる
+    # 放物型（光的な向き）: 分解型四元数で q(v) = 0, v ≠ 0
+    m = rm.QuadPolarMap(4, (-1, 1)).fit(R.normal(size=(200, 4)))
+    s = rm.basis_squares(4, (-1, 1)); i_ell, i_hyp = int(np.argmin(s[1:]) + 1), int(np.argmax(s[1:]) + 1)
+    Xp = np.zeros((3, 4)); Xp[:, 0] = [1.0, -2.0, 0.5]; Xp[:, i_ell] = [0.3, 1.0, -2.0]; Xp[:, i_hyp] = Xp[:, i_ell]
+    op = m.forward(Xp); assert np.all(op['kind'] == 0) and np.allclose(m.inverse(op), Xp, atol=1e-9)
+    # 同じ平面の中の掛け算は保たれる（楕円型どうし・双曲型どうし）
+    for gk, idx in [((-1, 1), i_ell), ((-1, 1), i_hyp)]:
+        A = np.zeros((50, 4)); B = np.zeros((50, 4)); A[:, 0], A[:, idx] = R.normal(size=50), R.normal(size=50)
+        B[:, 0], B[:, idx] = R.normal(size=50), R.normal(size=50)
+        P = rm.cd_prod(A, B, gk); mm = rm.QuadPolarMap(4, gk).fit(np.concatenate([A, B]))
+        assert np.allclose(mm.inverse(mm.forward(P)), P, atol=1e-6)
+
+
+def test_quad_matches_total_arith():
+    """total-arith-cuda が手元にあるときだけ: 二つの Cayley–Dickson の表（符号 γ つき）が一致するか。"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    ta = os.path.join(here, '..', '..', 'total-arith-cuda')
+    if not os.path.isdir(ta): return
+    sys.path.insert(0, ta)
+    try:
+        import total_core as tc
+    except ImportError:
+        return
+    try:
+        tc.cd_prod(np.ones(2), np.ones(2), (1,))
+    except TypeError:
+        return                                                                                # 符号 γ の無い古い版
+    for M, g in [(2, (1,)), (4, (-1, 1)), (8, (-1, -1, 1)), (16, None), (16, (1, -1, 1, -1))]:
+        E = np.eye(M)
+        for i in range(M):
+            for j in range(M):
+                assert np.array_equal(rm.cd_prod(E[i], E[j], g), tc.cd_prod(E[i], E[j], g)), (M, g, i, j)
+
+
 def test_torch_parity():
     try:
         import torch

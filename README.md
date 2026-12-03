@@ -94,6 +94,26 @@ b/a, with ends ±1 = light speed. Points on the light cone (u = 0 or w = 0) are 
 go to the ends (ρ → lower end, v → ±1) and `outside` = 1. This is the 1 + 1 Lorentz boost: the
 `Tanh` target's closed composition (a + b)/(1 + ab) is relativistic velocity addition.
 
+## Quadratic algebras and their split forms (`QuadPolarMap`)
+
+Cayley–Dickson doubling `(a,b)(c,d) = (ac + γ·d̄b, da + bc̄)` with one sign γ per step: all
+γ = −1 gives ℂ/ℍ/𝕆/sedenions, a +1 somewhere gives a split form — `(1,)` split-complex,
+`(−1, 1)` split-quaternions ≅ M₂(ℝ), `(−1, −1, 1)` split-octonions. (Same convention as
+total-arith-cuda's `total_core.cd_prod`; no dependency — a test compares the two tables when
+both are present.) For x = a + v the square v² = −q(v) is real, and the sign of q sorts the
+imaginary direction into three kinds:
+
+| q(v) | kind | same plane as | mapped as |
+| --- | --- | --- | --- |
+| > 0 | elliptic (rotation) | complex a + i√q | `PolarMap`: magnitude mapped, angle kept |
+| < 0 | hyperbolic (boost) | split-complex a + j√\|q\| | `SplitPolarMap`: magnitude and rapidity mapped; light cone = zero divisors |
+| = 0, v ≠ 0 | parabolic (null) | dual number a + ε\|v\| | magnitude \|a\| and shear \|v\|/a mapped |
+
+The direction u is kept. Ordinary forms have only elliptic directions; split forms of dimension
+≥ 4 mix elliptic and hyperbolic ones (split-complex has only j, hence only hyperbolic).
+Multiplication within one plane is preserved; products of different directions generally leave
+the plane.
+
 ## Relators (relations between mapped values)
 
 - **Self-relation normalization**: `selfnorm_relation(li, lj, e1, e2, lr)` = a(ℓ_i − ℓ_j) + ℓ_r with
@@ -112,7 +132,7 @@ For example, total-arith-cuda's `(value, flag)` numbers can carry the mapped val
 their own flags, while `outside`/`exceed` here say whether a value left its range.
 
 ```bash
-python tests/test_range_maps.py        # 14 checks (round trips, landmarks, ends, targets, conversions, polar, split-complex, conjugation, torch parity)
+python tests/test_range_maps.py        # 16 checks (… polar, split-complex, quadratic/split algebras, table match with total-arith-cuda if present, torch parity)
 python examples/ex1_rows.py            # where median, seen ends and beyond-range values land, per distribution
 python examples/ex2_faces_and_relators.py
 python examples/ex3_targets.py         # the same values through every target; closed compositions
@@ -141,6 +161,9 @@ python examples/ex4_polar.py           # complex plane into the disk / annulus; 
 - **分解型複素数の行** `SplitPolarMap`（j² = +1）: 光円錐の座標 u = a + b, w = a − b で掛け算は成分ごと（n の顔が二本）。u/w = e^{2φ} が n（ドップラー因子の 2 乗）。
   扇形・大きさ ρ・ラピディティ φ に分け、φ は直線の量なので区間へ写せる（既定の tanh で速度 v = tanh φ = b/a、端 ±1 = 光速）。光円錐の上は零因子で、
   端へ写り outside = 1。tanh の写し先の閉じた合成 (a + b)/(1 + ab) は相対論の速度の足し算＝ 1 + 1 次元のローレンツ変換。
+- **二次代数と分解型** `QuadPolarMap`: Cayley–Dickson の段ごとの符号 γ（全段 −1 で ℂ/ℍ/𝕆/セデニオン、+1 を混ぜると分解型）。x = a + v で v² = −q(v) は実数、
+  q の符号で虚部の向きが三種類: q > 0 は楕円型（回転, 複素数の平面 → 位相はそのまま）、q < 0 は双曲型（ブースト, 分解型複素数の平面 → ラピディティを写す・光円錐は零因子）、
+  q = 0 は放物型（光的, 双対数の平面）。普通の型は楕円だけ、4 次元以上の分解型は楕円と双曲が混ざる。total-arith-cuda と同じ規約（依存せず、両方あれば表の一致をテスト）。
 - **選び方の目安** `suggest`: 裾が切れる量は累積分布、重い裾の正の量は中央値で尺度を決める `Positive`、ふた山は累積分布で一山に。
   端の推定は推定でしかない（正規分布の裾が有限に見えることがある）。
 - **関係子の側**: 自己関係 2 への正規化、顔を移すときの共役（端は動かない・2 は伸縮の不動点・負の伸縮は 1 と e の入れ替え = 否定）、
