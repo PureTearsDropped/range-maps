@@ -1,0 +1,89 @@
+# range-maps
+
+⚠️ 生成AI使用・要検証 / AI-assisted; verify.
+
+Map values of different ranges into one common interval, (1, e), so that every quantity —
+time, magnitude, probability, data with any distribution — sits on the same scale, with the
+reference ("same", "now", "undecided") at **2** and the unseen ends at **1** and **e**.
+
+`f(n) = (1 + 1/n)^n` maps n ∈ (0, ∞) onto (1, e) with f(1) = 2. Each row below decides how a
+quantity becomes n, according to its range. numpy only; every function also accepts torch
+tensors (and is differentiable there).
+
+## Three faces of one value
+
+| face | range | role |
+| --- | --- | --- |
+| k | (−∞, ∞) | additive: one step = k + 1 |
+| n = 2^k | (0, ∞) | multiplicative: relations compose exactly here (n·n, k + k) |
+| f = (1 + 1/n)^n | (1, e) | reading: far past → 1, now → 2, far future → e |
+
+`g = log f ∈ (0, 1)` is what the code mostly works with. The product of two f values is **not**
+the composition of relations (f(2)·f(½) = 3.90 ≠ 4): compose in n/k, read in f.
+
+## Rows (how a range becomes n)
+
+| row | range | n | f = 2 at | f interval |
+| --- | --- | --- | --- | --- |
+| `RealLine` | (−∞, ∞) | 2^{s(x − c)} | c (default median; quartiles → k = ±1) | (1, e) |
+| `Positive` | (0, ∞) | x / c | c (default median) | (1, e) |
+| `NonNegative` | [0, ∞) | 1 + x / c | x = 0 | [2, e) |
+| `Probability` | (0, 1) | p / (1 − p) | p = ½ | (1, e) |
+| `Interval(a, b)` | (a, b) | (x − a)/(b − x), scaled at the median | median | (1, e) |
+| `EmpiricalCDF` | data | F / (1 − F) | median | (1, e) |
+| `TailCDF` | data | empirical body + generalized-Pareto tails | median | (1, e) |
+
+Every row has `g`, `f`, `inverse_g`, `inverse_f` and `outside(x)` — how far `x` is outside the
+range that row declares (0 inside). `EmpiricalCDF` sends anything beyond the seen range to the
+ends; `TailCDF` estimates finite ends from the tail shape (ξ < 0) or keeps ordering beyond the
+maximum when the tail is heavy (ξ ≥ 0).
+
+`suggest(data)` picks a row with a reason (a rule of thumb from small experiments, not a law):
+bounded tails → `TailCDF`; heavy right tail of a positive quantity → `Positive` (mapping by the
+distribution squeezes a sparse heavy tail too much); two humps → a CDF row (any distribution
+becomes one hump; with equal humps the valley lands near f = 2). `tail_shape` and `find_valley`
+are the pieces. Tail-end estimates are estimates: a normal sample's 10 % tail can look bounded
+(ξ ≈ −0.2), and a J-shaped lower end was estimated at −0.22 for a true 0 (see example 1).
+
+## Relators (relations between mapped values)
+
+- **Self-relation normalization**: `selfnorm_relation(li, lj, e1, e2, lr)` = a(ℓ_i − ℓ_j) + ℓ_r with
+  a = (e1 − e2)/2 — every node's relation to itself is the same (identity relator → n = 1, f = 2);
+  the relator's own offset ℓ_r survives.
+- **Moving a relation between faces is conjugation**, `T^f = φ ∘ T ∘ φ⁻¹`, so composition is kept.
+  `translate_f` (k → k + a) never moves 1 or e and moves 2; `scale_f` (k → e·k) keeps 2, and
+  e < 0 swaps 1 and e (negation).
+- `exceed(f, lo, hi)`: how far a relator's output left the quantity's interval — a sign that the
+  relator is wrong (use `lo = 2` for `NonNegative` quantities).
+
+## Use with other tools
+
+The rows map real values; they do not depend on any arithmetic library and compose with them.
+For example, total-arith-cuda's `(value, flag)` numbers can carry the mapped values and raise
+their own flags, while `outside`/`exceed` here say whether a value left its range.
+
+```bash
+python tests/test_range_maps.py        # 10 checks (round trips, landmarks, ends, conjugation, torch parity)
+python examples/ex1_rows.py            # where median, seen ends and beyond-range values land, per distribution
+python examples/ex2_faces_and_relators.py
+```
+
+---
+
+## これは何か（JP）
+
+値域の違う量を、共通の区間 (1, e) に写す道具です。時刻・大きさ・確率・どんな分布のデータも同じ物差しに乗り、
+基準（同じ・いま・どちらとも言えない）は **2**、見えない端は **1** と **e** に来ます。
+
+- **三つの顔**: k（足し算）・n = 2^k（掛け算, 関係を正確に繋げるのはここ）・f = (1 + 1/n)^n（読む顔）。f の積は合成ではない。
+- **値域の行**: 実数 `RealLine`・正の量 `Positive`・[0, ∞) を [2, e) に置く `NonNegative`・確率 `Probability`・区間 `Interval`・
+  累積分布 `EmpiricalCDF`・裾に一般化パレートを当てて端を推定する `TailCDF`。どの行も逆写像と `outside`（値域の外への外れ）を持つ。
+- **選び方の目安** `suggest`: 裾が切れる量は累積分布、重い裾の正の量は中央値で尺度を決める `Positive`、ふた山は累積分布で一山に。
+  端の推定は推定でしかない（正規分布の裾が有限に見えることがある）。
+- **関係子の側**: 自己関係 2 への正規化、顔を移すときの共役（端は動かない・2 は伸縮の不動点・負の伸縮は 1 と e の入れ替え = 否定）、
+  関係子を通した値のはみ出し `exceed`。
+- 実数の値域の写像なので、全域算術（total-arith-cuda など）には依存せず、組み合わせて使えます。
+
+## License
+
+0BSD — see [LICENSE](LICENSE).

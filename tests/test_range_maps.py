@@ -1,0 +1,125 @@
+# ⚠️ 生成AI使用・要検証 / AI-assisted; verify.
+"""range_maps の検算。python tests/test_range_maps.py（pytest があれば pytest でも）。"""
+import math, os, sys
+import numpy as np
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import range_maps as rm
+
+R = np.random.default_rng(0)
+
+
+def test_faces_landmarks():
+    # f(n): n → 0 で 1, n = 1 で 2, n → ∞ で e。g = log f は単調
+    n = np.array([1e-12, 0.5, 1.0, 2.0, 1e12])
+    f = rm.f_of_n(n)
+    assert abs(f[0] - 1) < 1e-9 and abs(f[2] - 2) < 1e-12 and abs(f[4] - math.e) < 1e-9
+    assert np.all(np.diff(f) > 0)
+    x = np.linspace(-30, 30, 2001); g = rm.g_of_logn(x)                      # 倍精度で 1 と区別できる範囲
+    assert np.all(np.diff(g) > 0) and np.all(g > 0) and np.all(g < 1)
+    gw = rm.g_of_logn(np.linspace(-700, 700, 2001)); assert np.all(np.diff(gw) >= 0) and gw.min() >= 0 and gw.max() <= 1
+    # 遠い値でも桁あふれしない
+    assert np.isfinite(rm.g_of_logn(np.array([-1e4, 1e4]))).all()
+
+
+def test_faces_roundtrip():
+    k = np.linspace(-30, 30, 241)
+    assert np.allclose(rm.k_of_f(rm.f_of_k(k)), k, atol=1e-6)
+    n = np.exp(np.linspace(-20, 20, 101))
+    assert np.allclose(rm.n_of_f(rm.f_of_n(n)), n, rtol=1e-6)
+
+
+def test_f_product_is_not_composition():
+    # 繋ぐのは n（k）、f の積は合成ではない: f(2)·f(1/2) ≠ f(1)² = 4
+    assert abs(rm.f_of_n(np.array(2.0)) * rm.f_of_n(np.array(0.5)) - 4) > 0.05
+
+
+def _roundtrip(m, x, tol=1e-6):
+    back = m.inverse_g(m.g(x)); return np.max(np.abs(back - x) / (np.abs(x) + 1))
+
+
+def test_rows_roundtrip_and_center():
+    d = R.normal(3, 2, 5000)
+    m = rm.RealLine().fit(d); assert abs(m.f(np.array(m.c)) - 2) < 1e-12; assert _roundtrip(m, d) < 1e-6
+    p = R.pareto(1.5, 5000) + 0.5
+    m = rm.Positive().fit(p); assert abs(m.f(np.median(p)) - 2) < 1e-9; assert _roundtrip(m, p) < 1e-6
+    m = rm.NonNegative().fit(p); assert abs(m.f(np.array(0.0)) - 2) < 1e-12; assert m.f(p).min() >= 2 - 1e-12
+    q = R.random(5000)
+    m = rm.Probability(); assert abs(m.f(np.array(0.5)) - 2) < 1e-12; assert _roundtrip(m, q[(q > 1e-6) & (q < 1 - 1e-6)]) < 1e-6
+    m = rm.Interval(0, 10).fit(q * 10); assert abs(m.f(np.median(q * 10)) - 2) < 1e-9; assert _roundtrip(m, q * 10) < 1e-6
+
+
+def test_outside_flags():
+    p = R.pareto(1.5, 2000) + 0.5
+    assert rm.Positive().fit(p).outside(np.array([-1.0, 0.5]))[0] > 0
+    assert rm.NonNegative().fit(p).outside(np.array([-0.3]))[0] > 0           # 負の大きさ = 2 未満 = 値域の外
+    assert rm.Probability().outside(np.array([1.2]))[0] > 0
+    m = rm.Interval(0, 1).fit(R.random(100)); assert m.outside(np.array([1.5]))[0] > 0 and m.outside(np.array([0.5]))[0] == 0
+
+
+def test_cdf_one_hump_and_ends():
+    # どんな分布も累積分布で写せば一山（F が一様）: ふた山でも
+    d = np.concatenate([R.normal(0, 0.3, 3000), R.normal(4, 0.3, 3000)])
+    m = rm.EmpiricalCDF().fit(d); F = m.F(d)
+    hist = np.histogram(F, bins=10, range=(0, 1))[0]; assert hist.min() > 0.8 * hist.mean()
+    v = rm.find_valley(d); assert v is not None and 1.0 < v < 3.0
+    assert abs(m.f(np.array(v)) - 2) < 0.15                                     # 山が半々なら谷 ≈ 2
+    assert rm.find_valley(R.normal(0, 1, 5000)) is None
+    # 見た範囲の外は端へ（beyond='end'）、outside > 0
+    assert m.f(np.array([d.max() + 1.0]))[0] > math.e - 1e-6 and m.outside(np.array([d.max() + 1.0]))[0] > 0
+    assert _roundtrip(m, np.quantile(d, [0.1, 0.5, 0.9])) < 1e-3
+
+
+def test_tail_ends():
+    u = R.uniform(-2, 2, 20000)
+    t = rm.TailCDF().fit(u)
+    assert abs(t.ends[0] + 2) < 0.01 and abs(t.ends[1] - 2) < 0.01           # 一様: 端 ±2
+    assert t.outside(np.array([3.0]))[0] > 0 and t.outside(np.array([1.0]))[0] == 0
+    p = R.pareto(1.5, 20000) + 0.5
+    s = rm.tail_shape(p, 'hi'); assert s['xi'] > 0.3 and s['end'] == math.inf  # 重い裾: 端は ∞
+    tp = rm.TailCDF().fit(p); g = tp.g(np.array([p.max(), 10 * p.max(), 100 * p.max()]))
+    assert np.all(np.diff(g) > 0)                                               # 見た最大の先でも順序が残る
+    q = np.quantile(u, [0.05, 0.5, 0.95]); assert _roundtrip(t, q) < 1e-3
+
+
+def test_suggest():
+    _, why = rm.suggest(R.pareto(1.5, 5000) + 0.5); assert 'Positive' in why
+    _, why = rm.suggest(R.uniform(0, 1, 5000)); assert 'TailCDF' in why
+
+
+def test_selfnorm_and_conjugation():
+    li = R.normal(size=50)
+    # 自己関係: 自分との関係は値に依らず ℓ_r
+    assert np.allclose(rm.selfnorm_relation(li, li, 1.3, 0.4, lr=0.7), 0.7)
+    f = np.array([1.0 + 1e-9, 1.5, 2.0, 2.5, math.e - 1e-9])
+    # 平行移動は端を動かさず、2 を動かす; 合成が保たれる
+    t = rm.translate_f(f, 1.0)
+    assert abs(t[0] - 1) < 1e-6 and abs(t[-1] - math.e) < 1e-6 and abs(t[2] - rm.f_of_k(np.array(1.0))) < 1e-9
+    assert np.allclose(rm.translate_f(rm.translate_f(f[1:-1], 0.7), 0.5), rm.translate_f(f[1:-1], 1.2), atol=1e-9)
+    # 伸縮は 2 を動かさない; 負は 1 と e を入れ替える（否定）
+    assert abs(rm.scale_f(np.array(2.0), 3.0) - 2) < 1e-9
+    s = rm.scale_f(np.array([1.5, 2.5]), -1.0); assert s[0] > 2 and s[1] < 2
+    assert np.allclose(rm.scale_f(rm.scale_f(f[1:-1], -1.0), -1.0), f[1:-1], atol=1e-9)
+    # はみ出し
+    assert rm.exceed(np.array([0.9]))[0] > 0 and rm.exceed(np.array([2.0]))[0] == 0
+    assert rm.exceed(np.array([1.9]), lo=2.0)[0] > 0
+
+
+def test_torch_parity():
+    try:
+        import torch
+    except ImportError:
+        return
+    x = np.linspace(-40, 40, 101)
+    assert np.allclose(rm.g_of_logn(torch.tensor(x)).numpy(), rm.g_of_logn(x), atol=1e-12)
+    d = R.normal(size=1000); m = rm.RealLine().fit(d)
+    assert np.allclose(m.g(torch.tensor(d)).numpy(), m.g(d), atol=1e-12)
+    m = rm.EmpiricalCDF().fit(d); assert np.allclose(m.g(torch.tensor(d)).numpy(), m.g(d), atol=1e-12)
+    xt = torch.tensor(x, requires_grad=True); rm.g_of_logn(xt).sum().backward()
+    assert np.allclose(xt.grad.numpy(), rm.dg_dlogn(x), atol=1e-6)        # 微分も通る
+
+
+if __name__ == '__main__':
+    tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
+    for t in tests:
+        t(); print('  ✓', t.__name__)
+    print(f'\n{len(tests)}/{len(tests)} 通過')
