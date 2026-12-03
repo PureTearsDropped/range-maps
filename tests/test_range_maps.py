@@ -104,6 +104,28 @@ def test_selfnorm_and_conjugation():
     assert rm.exceed(np.array([1.9]), lo=2.0)[0] > 0
 
 
+def test_targets():
+    from range_maps import targets as T
+    x = np.linspace(-12, 12, 97); x1, x2 = R.normal(0, 3, 200), R.normal(0, 3, 200)
+    for t in T.ALL:
+        y = t.forward(x)
+        assert np.allclose(t.forward(np.array(0.0)), t.self_value, atol=1e-12), t.name          # 基準 x = 0 は自己関係の値
+        FAR = 1e8 if isinstance(t, T.Arctan) else 60.0                                          # Arctan は端へ 1/k でゆっくり（設計どおり）
+        far = t.forward(np.array([-FAR, FAR])); lo, hi = t.ends
+        assert abs(far[0] - lo) < 1e-6 and abs(far[1] - hi) < 1e-6, t.name                     # 端
+        assert np.allclose(t.inverse(y), x, atol=1e-6), t.name                                  # 往復
+        if not np.iscomplexobj(y): assert np.all(np.diff(y) > 0), t.name                       # 単調（実数の写し先）
+        else: assert np.allclose(np.abs(y), 1, atol=1e-12), t.name                             # 円の上
+        c = t.compose(t.forward(x1), t.forward(x2))
+        assert np.allclose(c, t.forward(x1 + x2), atol=1e-6), t.name                           # 合成 = x の足し算
+        # 共役した平行移動は端を動かさない
+        sh = t.conjugate(lambda v: v + 1.5)(t.forward(np.array([-FAR, FAR])))
+        assert abs(sh[0] - lo) < 1e-5 and abs(sh[1] - hi) < 1e-5, t.name
+    assert sum(t.closed for t in T.ALL) == 4                                                    # 閉じた式: 確率・tanh・半角・ケーリー
+    m = rm.Positive().fit(R.pareto(1.5, 1000) + 0.5); v = np.array([0.7, 3.0])
+    assert np.allclose(m.from_(rm.Tanh(), m.to(rm.Tanh(), v)), v)                               # 行 × 写し先
+
+
 def test_torch_parity():
     try:
         import torch
@@ -116,6 +138,10 @@ def test_torch_parity():
     m = rm.EmpiricalCDF().fit(d); assert np.allclose(m.g(torch.tensor(d)).numpy(), m.g(d), atol=1e-12)
     xt = torch.tensor(x, requires_grad=True); rm.g_of_logn(xt).sum().backward()
     assert np.allclose(xt.grad.numpy(), rm.dg_dlogn(x), atol=1e-6)        # 微分も通る
+    from range_maps import targets as T
+    for t in T.ALL:
+        a = t.forward(torch.tensor(x[::5])); b = t.forward(x[::5])
+        assert np.allclose(a.numpy(), b, atol=1e-12), t.name
 
 
 if __name__ == '__main__':

@@ -42,6 +42,13 @@ class RangeMap:
     def outside(self, x):
         return x * 0.0
 
+    def to(self, target, x):
+        """値 x を写し先 target（range_maps.targets）へ。既定の f / g は Napier / NapierG と同じ。"""
+        return target.forward(self.logn(x))
+
+    def from_(self, target, y):
+        return self.x_of_logn(target.inverse(y))
+
 
 def _np(data):
     try:

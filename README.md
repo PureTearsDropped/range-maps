@@ -45,6 +45,28 @@ becomes one hump; with equal humps the valley lands near f = 2). `tail_shape` an
 are the pieces. Tail-end estimates are estimates: a normal sample's 10 % tail can look bounded
 (ξ ≈ −0.2), and a J-shaped lower end was estimated at −0.22 for a true 0 (see example 1).
 
+## Targets (where log n goes)
+
+A row turns a value into log n; a **target** turns log n into a bounded interval (or a circle).
+They are chosen independently: `row.to(target, x)` / `row.from_(target, y)`. The default `f`/`g`
+of every row are `Napier` / `NapierG`.
+
+| target | map (n = e^x) | ends | self-relation (x = 0) | closed composition inside the target |
+| --- | --- | --- | --- | --- |
+| `Napier` | (1 + 1/n)^n | 1, e | 2 | none (f·f is not composition) |
+| `NapierG` | n·log(1 + 1/n) | 0, 1 | log 2 | none |
+| `ProbabilityTarget` | n/(1 + n) | 0, 1 | ½ | p ⊕ q = pq / (pq + (1−p)(1−q)) (odds product) |
+| `Tanh` | (n − 1)/(n + 1) = tanh(x/2) | −1, 1 | 0 | a ⊕ b = (a + b)/(1 + ab) (velocity-addition form) |
+| `Arctan` | arctan(k), k = x/ln 2 | ±π/2 | 0 | none; ends approached like 1/k (far values stay apart) |
+| `HalfAngle` | 2·arctan(n) | 0, π | π/2 | θ ⊕ φ = 2·arctan(tan(θ/2)·tan(φ/2)) |
+| `Cayley` | (n − i)/(n + i) = tanh x − i·sech x | −1 (n→0), +1 (n→∞), on the unit circle | −i | via n = i(1+z)/(1−z) |
+
+"Composition" means adding x (multiplying n), i.e. chaining relations. With `ProbabilityTarget`
+and `Tanh` it can be done directly in the target; with `Napier` it cannot, which is why the
+Napier face reads in f and composes in n. `Cayley` turns a positive value into a phase, which is
+what complex relators consume. Every target also has `conjugate(T)` (move a map on x into the
+target; ends never move under translations).
+
 ## Relators (relations between mapped values)
 
 - **Self-relation normalization**: `selfnorm_relation(li, lj, e1, e2, lr)` = a(ℓ_i − ℓ_j) + ℓ_r with
@@ -63,9 +85,10 @@ For example, total-arith-cuda's `(value, flag)` numbers can carry the mapped val
 their own flags, while `outside`/`exceed` here say whether a value left its range.
 
 ```bash
-python tests/test_range_maps.py        # 10 checks (round trips, landmarks, ends, conjugation, torch parity)
+python tests/test_range_maps.py        # 11 checks (round trips, landmarks, ends, targets, conjugation, torch parity)
 python examples/ex1_rows.py            # where median, seen ends and beyond-range values land, per distribution
 python examples/ex2_faces_and_relators.py
+python examples/ex3_targets.py         # the same values through every target; closed compositions
 ```
 
 ---
@@ -78,6 +101,10 @@ python examples/ex2_faces_and_relators.py
 - **三つの顔**: k（足し算）・n = 2^k（掛け算, 関係を正確に繋げるのはここ）・f = (1 + 1/n)^n（読む顔）。f の積は合成ではない。
 - **値域の行**: 実数 `RealLine`・正の量 `Positive`・[0, ∞) を [2, e) に置く `NonNegative`・確率 `Probability`・区間 `Interval`・
   累積分布 `EmpiricalCDF`・裾に一般化パレートを当てて端を推定する `TailCDF`。どの行も逆写像と `outside`（値域の外への外れ）を持つ。
+- **写し先** `targets`: 行（値 → log n）とは別に、log n をどの区間へ写すかを選べる。(1, e) のネイピア、(0, 1)（ネイピアの log・確率）、
+  (−1, 1)（tanh）、(−π/2, π/2)（arctan, 端へ 1/k でゆっくり）、(0, π)（半角 2·arctan n）、単位円（ケーリー変換, n → 0 で −1・n → ∞ で +1・自己関係は −i）。
+  自己関係の値は写し先ごとに 2・log 2・½・0・π/2・−i と違うが、どれも基準（n = 1）の像。関係を繋ぐ（n の掛け算）計算が区間の中で閉じるのは
+  確率（オッズの積）・tanh（速度の足し算の形）・半角・ケーリーで、ネイピアは閉じない（だから「繋ぐのは n、読むのは f」）。
 - **選び方の目安** `suggest`: 裾が切れる量は累積分布、重い裾の正の量は中央値で尺度を決める `Positive`、ふた山は累積分布で一山に。
   端の推定は推定でしかない（正規分布の裾が有限に見えることがある）。
 - **関係子の側**: 自己関係 2 への正規化、顔を移すときの共役（端は動かない・2 は伸縮の不動点・負の伸縮は 1 と e の入れ替え = 否定）、

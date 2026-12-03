@@ -5,6 +5,9 @@ from .faces import (LOG2, E, g_of_logn, logn_of_g, dg_dlogn, n_of_k, k_of_n, g_o
 from .rows import (RangeMap, RealLine, Positive, NonNegative, Probability, Interval,
                    EmpiricalCDF, TailCDF, gpd_pwm)
 from .choose import tail_shape, find_valley, suggest
+from . import targets
+from .targets import Target, Napier, NapierG, Tanh, Arctan, HalfAngle, Cayley
+from .targets import Probability as ProbabilityTarget
 from .relators import (selfnorm_exponents, selfnorm_relation, conjugate, translate_f, scale_f, exceed)
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
