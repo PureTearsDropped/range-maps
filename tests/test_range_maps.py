@@ -291,6 +291,35 @@ def test_direction():
     et = torch.tensor(E, requires_grad=True); S.of_vector(et).sum().backward(); assert torch.isfinite(et.grad).all()
 
 
+
+def test_polar_tanh_lift():
+    """大きさを −1〜1 へ: 0 で始まり（届く）・基準 1・∞ は限りなく続く、全域で滑らか。"""
+    Z = R.normal(size=(200, 4)) * np.exp(R.normal(size=(200, 1)) * 2); Z[0] = 0
+    r = np.linalg.norm(Z, axis=-1); W = rm.polar_tanh(Z)
+    assert np.all(W[0] == 0)
+    t = np.sum(W * Z, -1)[1:] / r[1:] ** 2                            # 掛けた数
+    assert np.allclose(t, np.tanh(np.log(r[1:])), atol=1e-12) and np.allclose(t, rm.Tanh().forward(np.log(r[1:] ** 2)), atol=1e-12)
+    E = np.array([[0.0, 0], [1.0, 0], [0, -1.0], [1e7, 0]])
+    assert np.allclose(rm.Lift.height(E), [-1, 0, 0, 1], atol=1e-13) and rm.Lift.height(E)[3] < 1   # float64 では |z| ≳ 1e8 で 1 に丸まる
+    # 持ち上げ: 単位球・往復・北極は外・Stereo と同じ球
+    n = rm.Lift.forward(Z); assert np.allclose(np.linalg.norm(n, axis=-1), 1)
+    assert np.allclose(n[:, -1], rm.Lift.height(Z)) and np.allclose(rm.Lift.inverse(n), Z, rtol=1e-9, atol=1e-12)
+    st = rm.Stereo.to_dir(Z); assert np.allclose(n[:, -1], -st[:, 0]) and np.allclose(n[:, :-1], st[:, 1:])
+    P = np.array([[0.0, 0, 1], [0.0, 0, -1]]); assert np.all(rm.Lift.inverse(P) == 0) and list(rm.Lift.outside(P)) == [1, 0]
+    try:
+        import torch
+    except ImportError:
+        return
+    # 全域で 2 回微分できる: 原点に近づくと 2 階は 0 へ（polar_g は 1 階から発散する）
+    d = torch.tensor([0.6, -0.8], dtype=torch.float64)
+    for fn, lim in [(rm.polar_tanh, 1e-3), (lambda v: rm.Lift.forward(v), 6.0)]:
+        for h in (1e-2, 1e-5, 1e-8, 0.0):
+            J = torch.autograd.functional.jacobian(fn, h * d); H = torch.autograd.functional.hessian(lambda v: fn(v).sum(), h * d)
+            assert torch.isfinite(J).all() and J.norm() < 3 and H.norm() < (lim if h < 1e-2 else 10)
+    Jg = [torch.autograd.functional.jacobian(rm.polar_g, h * d).norm().item() for h in (1e-2, 1e-8)]
+    assert Jg[1] > 3 * Jg[0]
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

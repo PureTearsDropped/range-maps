@@ -4,8 +4,21 @@
 
   polar_g(z) = z·log(1 + 1/|z|)
       大きさだけを NapierG で写し（|z| → g(|z|) = |z|·log(1 + 1/|z|) ∈ [0, 1)）、向きはそのまま。g(r)/r = log(1 + 1/r) なので
-      ÷|z| も log|z| も現れない。z = 0 は 1/0 = 0（a/0 = 0 の規約）→ log 1 = 0 → 出力 0。網の活性化に使える（torch で微分可）。
+      ÷|z| も log|z| も現れない。z = 0 は 1/0 = 0（a/0 = 0 の規約）→ log 1 = 0 → 出力 0。網の活性化に使える。
       複素数なら PolarMap(Positive 尺度 1, NapierG) と同じ写像。
+      注意: 原点では微分できない（ヤコビアンが log(1/|z|) で発散, 2 階は 1/|z|）。torch の勾配は z = 0 で 0 を返すが、それは規約の値。
+
+  polar_tanh(z) = z·tanh(log|z|) = z·(|z|² − 1)/(|z|² + 1)
+      掛ける数 t = tanh(log|z|) ∈ [−1, 1) が「0 で始まり（届く）・基準 1・∞ は限りなく続く」を −1・0・1 へ移す
+      （|z|² の写し先 Tanh そのもの: t = Tanh.forward(log |z|²)）。t < 0（|z| < 1）は向きが反転する。
+      成分の有理式で分母 ≥ 1、√ を使わないので全域で何回でも微分できる（原点のまわりでは −z とほぼ同じ）。
+      基準 |z| = 1 が 0 になるので、足し算の b なしで「半径 1 より上か下か」を作れる（回転と同じだけ回る網でも使える）。
+
+  Lift — A 成分のベクトルを A+1 次元の単位球へ持ち上げる（立体射影の逆, 射影の中心 = 北極 = ∞）。
+      forward(z) = (2z/(1 + |z|²), (|z|² − 1)/(|z|² + 1))  高さ = tanh(log|z|): z = 0 → 南極 −1（届く）・|z| = 1 → 赤道 0・∞ → 北極 1（届かない）
+      inverse(n) = n[:A]/(1 − 高さ)。北極は a/0 = 0 で 0 と読み outside = 1。全域で何回でも微分できる。
+      浮動小数の限界: float64 では |z| ≳ 1e8（float32 では ≳ 6e3）で高さが 1 に丸まり、北極（外）と読まれる。
+      Stereo.to_dir と同じ球（高さの符号と置き場所だけ違う: Lift の高さ = −Stereo の 0 番, Lift の残り = Stereo の残り）。
 
   Stereo — 向きを立体射影の座標 v ∈ ℝ^{M−1} で持つ（射影の中心 = 実軸の逆向き −1 の点）。
       to_dir(v)  n = ((1 − |v|²), 2v) / (1 + |v|²)（分母 ≥ 1）
@@ -45,6 +58,43 @@ def polar_g(z):
     nz = r > 0
     rs = _where(xp, nz, r, xp.ones_like(r))
     return z * _where(xp, nz, xp.log1p(1.0 / rs), xp.zeros_like(r))
+
+
+def polar_tanh(z):
+    """z·(|z|² − 1)/(|z|² + 1)（最後の軸が成分）= z·tanh(log|z|)。0 → 0、全域で滑らか。"""
+    s = (z * z).sum(-1)[..., None]
+    return z * ((s - 1) / (s + 1))
+
+
+def _cat(xp, parts):
+    return xp.cat(parts, -1) if xp.__name__ == 'torch' else xp.concatenate(parts, -1)
+
+
+class Lift:
+    name = 'Lift（A+1 次元の単位球へ持ち上げる, 高さ = tanh(log|z|)）'
+    ends, self_value = (-1.0, 1.0), 0.0                                 # 高さ: 0 で −1（届く）・|z| = 1 で 0・∞ で 1（届かない）
+
+    @staticmethod
+    def forward(z):
+        xp = _xp(z)
+        s = (z * z).sum(-1)[..., None]
+        return _cat(xp, [2 * z / (1 + s), (s - 1) / (s + 1)])
+
+    @staticmethod
+    def height(z):
+        s = (z * z).sum(-1)
+        return (s - 1) / (s + 1)
+
+    @staticmethod
+    def inverse(n):
+        xp = _xp(n)
+        return _safe_div(xp, n[..., :-1], (1 - n[..., -1])[..., None])
+
+    @staticmethod
+    def outside(n):
+        """北極（高さ 1 = ∞）で 1。"""
+        xp = _xp(n); h = n[..., -1]
+        return _where(xp, h == 1, xp.ones_like(h), xp.zeros_like(h))
 
 
 class Stereo:

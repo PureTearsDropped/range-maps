@@ -9,8 +9,8 @@ from . import targets
 from .targets import Target, Napier, NapierG, Tanh, Arctan, HalfAngle, Cayley, convert
 from .targets import Probability as ProbabilityTarget
 from .polar import PolarMap, SplitPolarMap, split_mul
-from .direction import polar_g, Stereo
+from .direction import polar_g, polar_tanh, Lift, Stereo
 from .quad import QuadPolarMap, cd_prod, basis_squares
 from .relators import (selfnorm_exponents, selfnorm_relation, conjugate, translate_f, scale_f, exceed)
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"

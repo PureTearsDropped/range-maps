@@ -114,7 +114,7 @@ The direction u is kept. Ordinary forms have only elliptic directions; split for
 Multiplication within one plane is preserved; products of different directions generally leave
 the plane.
 
-## Directions (`polar_g`, `Stereo`)
+## Directions (`polar_g`, `polar_tanh`, `Lift`, `Stereo`)
 
 For a hypercomplex vector (last axis = components, index 0 = real part) the magnitude and the
 direction can be handled without adding any small constant:
@@ -122,8 +122,22 @@ direction can be handled without adding any small constant:
 - `polar_g(z) = z·log(1 + 1/|z|)` maps the magnitude to g(|z|) = |z|·log(1 + 1/|z|) ∈ [0, 1)
   (`NapierG`) and keeps the direction. Since g(r)/r = log(1 + 1/r), neither ÷|z| nor log|z|
   appears; at z = 0 the rule a/0 = 0 gives log 1 = 0, so the output is 0. Usable as a network
-  activation (differentiable in torch, gradient 0 at z = 0). For complex numbers it equals
-  `PolarMap` with `NapierG` and scale 1.
+  activation. For complex numbers it equals `PolarMap` with `NapierG` and scale 1. It is **not
+  differentiable at z = 0**: the Jacobian grows like log(1/|z|) and the second derivative like
+  1/|z|; torch returns gradient 0 at exactly z = 0, which is the convention, not the limit.
+- `polar_tanh(z) = z·tanh(log|z|) = z·(|z|² − 1)/(|z|² + 1)` multiplies by t ∈ [−1, 1), which
+  sends "starts at 0 (reached), reference 1, ∞ never reached" to −1, 0, 1 (t is the `Tanh` target
+  of |z|²). For |z| < 1 the direction flips. It is a rational function of the components with
+  denominator ≥ 1 and no square root, so it is infinitely differentiable everywhere (≈ −z near
+  the origin). Because the reference |z| = 1 maps to 0, a network can tell "above or below radius
+  1" without a bias term — also in networks that rotate with their input.
+- `Lift` lifts an A-component vector onto the unit sphere in A + 1 dimensions (inverse
+  stereographic projection from the north pole): forward(z) = (2z/(1 + |z|²), (|z|² − 1)/(|z|² + 1)).
+  The height is tanh(log|z|): z = 0 → south pole −1 (reached), |z| = 1 → equator 0, ∞ → north
+  pole 1 (not reached). `inverse` reads the north pole as 0 with `outside` = 1 (a/0 = 0).
+  Infinitely differentiable everywhere. It is the same sphere as `Stereo.to_dir` (height = −the
+  0th component of Stereo, the rest equal). Float limit: the height rounds to 1 for |z| ≳ 1e8 in
+  float64 (≳ 6e3 in float32).
 - `Stereo` keeps the direction as stereographic coordinates v ∈ ℝ^{M−1}, projected from the
   point opposite the real axis: n = ((1 − |v|²), 2v)/(1 + |v|²), denominator ≥ 1. |v| = tan(φ/2)
   with φ the angle from the real axis, and the direction of v is the rotation axis. v = 0 is φ = 0
@@ -152,7 +166,7 @@ For example, total-arith-cuda's `(value, flag)` numbers can carry the mapped val
 their own flags, while `outside`/`exceed` here say whether a value left its range.
 
 ```bash
-python tests/test_range_maps.py        # 17 checks (… polar, split-complex, quadratic/split algebras, directions, table match with total-arith-cuda if present, torch parity)
+python tests/test_range_maps.py        # 18 checks (… polar, split-complex, quadratic/split algebras, directions, polar_tanh/Lift, table match with total-arith-cuda if present, torch parity)
 python examples/ex1_rows.py            # where median, seen ends and beyond-range values land, per distribution
 python examples/ex2_faces_and_relators.py
 python examples/ex3_targets.py         # the same values through every target; closed compositions
@@ -184,9 +198,13 @@ python examples/ex4_polar.py           # complex plane into the disk / annulus; 
 - **二次代数と分解型** `QuadPolarMap`: Cayley–Dickson の段ごとの符号 γ（全段 −1 で ℂ/ℍ/𝕆/セデニオン、+1 を混ぜると分解型）。x = a + v で v² = −q(v) は実数、
   q の符号で虚部の向きが三種類: q > 0 は楕円型（回転, 複素数の平面 → 位相はそのまま）、q < 0 は双曲型（ブースト, 分解型複素数の平面 → ラピディティを写す・光円錐は零因子）、
   q = 0 は放物型（光的, 双対数の平面）。普通の型は楕円だけ、4 次元以上の分解型は楕円と双曲が混ざる。total-arith-cuda と同じ規約（依存せず、両方あれば表の一致をテスト）。
-- **向き** `polar_g`・`Stereo`: 多元数のベクトル（最後の軸 = 成分）を、小さな値を足さずに大きさと向きに分ける。
+- **向き** `polar_g`・`polar_tanh`・`Lift`・`Stereo`: 多元数のベクトル（最後の軸 = 成分）を、小さな値を足さずに大きさと向きに分ける。
   `polar_g(z) = z·log(1 + 1/|z|)` は大きさだけを g(|z|) ∈ [0, 1) に写し向きはそのまま（g(r)/r = log(1 + 1/r) なので ÷|z| も log|z| も出ない;
-  z = 0 は a/0 = 0 で 0、網の活性化に使える）。`Stereo` は向きを立体射影の座標 v で持つ（射影の中心 = 実軸の逆向き）: |v| = tan(φ/2)、
+  z = 0 は a/0 = 0 で 0、網の活性化に使える。ただし原点では微分できない: ヤコビアンが log(1/|z|) で発散）。
+  `polar_tanh(z) = z·tanh(log|z|) = z·(|z|² − 1)/(|z|² + 1)` は「0 で始まり（届く）・基準 1・∞ は限りなく続く」を −1・0・1 へ移す数を掛ける
+  （|z| < 1 は向きが反転; 有理式で分母 ≥ 1・√ なしなので全域で何回でも微分できる; 基準 1 が 0 なので b なしで半径 1 の上下を作れる）。
+  `Lift` は A+1 次元の単位球へ持ち上げる（高さ = tanh(log|z|): 0 → −1 届く・1 → 0・∞ → 1 届かない; 全域で滑らか; Stereo と同じ球;
+  float64 で |z| ≳ 1e8・float32 で ≳ 6e3 は高さが 1 に丸まり外と読まれる）。`Stereo` は向きを立体射影の座標 v で持つ（射影の中心 = 実軸の逆向き）: |v| = tan(φ/2)、
   v = 0 が φ = 0（届く, f = 1）、|v| = 1 が直交（自己関係, f = 2）、φ = π は |v| = ∞ にしかない（届かない, f → e）。|v| は写し先 HalfAngle の n そのもの。
   `g_of_n` は端も値で返す（n = 0 → 0、n = ∞ → 1）。
 - **選び方の目安** `suggest`: 裾が切れる量は累積分布、重い裾の正の量は中央値で尺度を決める `Positive`、ふた山は累積分布で一山に。
