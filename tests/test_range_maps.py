@@ -316,6 +316,12 @@ def test_polar_tanh_lift():
         for h in (1e-2, 1e-5, 1e-8, 0.0):
             J = torch.autograd.functional.jacobian(fn, h * d); H = torch.autograd.functional.hessian(lambda v: fn(v).sum(), h * d)
             assert torch.isfinite(J).all() and J.norm() < 3 and H.norm() < (lim if h < 1e-2 else 10)
+    # どこでも壊れない: |z|² があふれる大きさでも値・勾配は有限
+    for dt in (torch.float32, torch.float64):
+        for v in ((1e20, 3e38) if dt == torch.float32 else (1e160, 1.7e308)):
+            big = torch.tensor([[v, 0.0], [0.0, -v]], dtype=dt, requires_grad=True)
+            y = rm.polar_tanh(big); y.sum().backward(); bl = big.detach().clone().requires_grad_(); L = rm.Lift.forward(bl); L.sum().backward()
+            assert torch.isfinite(y).all() and torch.isfinite(big.grad).all() and torch.isfinite(L).all() and torch.isfinite(bl.grad).all()
     Jg = [torch.autograd.functional.jacobian(rm.polar_g, h * d).norm().item() for h in (1e-2, 1e-8)]
     assert Jg[1] > 3 * Jg[0]
 

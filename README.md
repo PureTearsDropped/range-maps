@@ -137,7 +137,8 @@ direction can be handled without adding any small constant:
   pole 1 (not reached). `inverse` reads the north pole as 0 with `outside` = 1 (a/0 = 0).
   Infinitely differentiable everywhere. It is the same sphere as `Stereo.to_dir` (height = −the
   0th component of Stereo, the rest equal). Float limit: the height rounds to 1 for |z| ≳ 1e8 in
-  float64 (≳ 6e3 in float32).
+  float64 (≳ 6e3 in float32). Both are computed through w = 1/(½|z|² + ½), so even when |z|²
+  overflows (up to the largest float) neither values nor gradients become NaN.
 - `Stereo` keeps the direction as stereographic coordinates v ∈ ℝ^{M−1}, projected from the
   point opposite the real axis: n = ((1 − |v|²), 2v)/(1 + |v|²), denominator ≥ 1. |v| = tan(φ/2)
   with φ the angle from the real axis, and the direction of v is the rotation axis. v = 0 is φ = 0
@@ -204,7 +205,7 @@ python examples/ex4_polar.py           # complex plane into the disk / annulus; 
   `polar_tanh(z) = z·tanh(log|z|) = z·(|z|² − 1)/(|z|² + 1)` は「0 で始まり（届く）・基準 1・∞ は限りなく続く」を −1・0・1 へ移す数を掛ける
   （|z| < 1 は向きが反転; 有理式で分母 ≥ 1・√ なしなので全域で何回でも微分できる; 基準 1 が 0 なので b なしで半径 1 の上下を作れる）。
   `Lift` は A+1 次元の単位球へ持ち上げる（高さ = tanh(log|z|): 0 → −1 届く・1 → 0・∞ → 1 届かない; 全域で滑らか; Stereo と同じ球;
-  float64 で |z| ≳ 1e8・float32 で ≳ 6e3 は高さが 1 に丸まり外と読まれる）。`Stereo` は向きを立体射影の座標 v で持つ（射影の中心 = 実軸の逆向き）: |v| = tan(φ/2)、
+  float64 で |z| ≳ 1e8・float32 で ≳ 6e3 は高さが 1 に丸まり外と読まれる; w = 1/(½|z|² + ½) で計算するので |z|² があふれても浮動小数の最大値まで値・勾配に NaN なし）。`Stereo` は向きを立体射影の座標 v で持つ（射影の中心 = 実軸の逆向き）: |v| = tan(φ/2)、
   v = 0 が φ = 0（届く, f = 1）、|v| = 1 が直交（自己関係, f = 2）、φ = π は |v| = ∞ にしかない（届かない, f → e）。|v| は写し先 HalfAngle の n そのもの。
   `g_of_n` は端も値で返す（n = 0 → 0、n = ∞ → 1）。
 - **選び方の目安** `suggest`: 裾が切れる量は累積分布、重い裾の正の量は中央値で尺度を決める `Positive`、ふた山は累積分布で一山に。

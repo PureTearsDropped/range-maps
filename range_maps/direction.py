@@ -18,6 +18,7 @@
       forward(z) = (2z/(1 + |z|²), (|z|² − 1)/(|z|² + 1))  高さ = tanh(log|z|): z = 0 → 南極 −1（届く）・|z| = 1 → 赤道 0・∞ → 北極 1（届かない）
       inverse(n) = n[:A]/(1 − 高さ)。北極は a/0 = 0 で 0 と読み outside = 1。全域で何回でも微分できる。
       浮動小数の限界: float64 では |z| ≳ 1e8（float32 では ≳ 6e3）で高さが 1 に丸まり、北極（外）と読まれる。
+      |z|² があふれても（float32 で |z| ≳ 2e19, 浮動小数の最大値の近くまで）値にも勾配にも NaN を出さない: w = 1/(½|z|² + ½) で計算する。
       Stereo.to_dir と同じ球（高さの符号と置き場所だけ違う: Lift の高さ = −Stereo の 0 番, Lift の残り = Stereo の残り）。
 
   Stereo — 向きを立体射影の座標 v ∈ ℝ^{M−1} で持つ（射影の中心 = 実軸の逆向き −1 の点）。
@@ -62,8 +63,13 @@ def polar_g(z):
 
 def polar_tanh(z):
     """z·(|z|² − 1)/(|z|² + 1)（最後の軸が成分）= z·tanh(log|z|)。0 → 0、全域で滑らか。"""
-    s = (z * z).sum(-1)[..., None]
-    return z * ((s - 1) / (s + 1))
+    w = _w(z)
+    return z - z * w                                                    # = z·(s − 1)/(s + 1)。|z|² があふれても値・勾配に NaN を出さない
+
+
+def _w(z):
+    """w = 2/(|z|² + 1) を 1/(½|z|² + ½) で（2 倍を後で掛けない: 勾配が浮動小数の最大値の近くであふれないように）。"""
+    return 1 / (0.5 * (z * z).sum(-1)[..., None] + 0.5)
 
 
 def _cat(xp, parts):
@@ -77,13 +83,12 @@ class Lift:
     @staticmethod
     def forward(z):
         xp = _xp(z)
-        s = (z * z).sum(-1)[..., None]
-        return _cat(xp, [2 * z / (1 + s), (s - 1) / (s + 1)])
+        w = _w(z)
+        return _cat(xp, [z * w, 1 - w])
 
     @staticmethod
     def height(z):
-        s = (z * z).sum(-1)
-        return (s - 1) / (s + 1)
+        return 1 - _w(z)[..., 0]
 
     @staticmethod
     def inverse(n):
