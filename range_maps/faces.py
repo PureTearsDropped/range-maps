@@ -83,8 +83,12 @@ def k_of_n(n, base=2.0):
 
 
 def g_of_n(n):
+    """g = n·log(1 + 1/n)。端も値で返す（全域）: n = 0 → 0（1/0 = 0 の規約で log 1 = 0）、n = ∞ → 1。
+    小さな値は足さない。torch でも端で微分が NaN にならない（端の勾配は 0）。"""
     xp = _xp(n)
-    return g_of_logn(xp.log(n))
+    ok = (n > 0) & (n < float('inf'))
+    ns = _where(xp, ok, n, xp.ones_like(n))
+    return _where(xp, ok, g_of_logn(xp.log(ns)), _where(xp, n > 0, xp.ones_like(n), xp.zeros_like(n)))
 
 
 def f_of_n(n):

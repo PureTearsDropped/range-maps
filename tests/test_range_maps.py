@@ -253,6 +253,44 @@ def test_torch_parity():
     assert np.allclose(m.forward(torch.tensor(z)).numpy(), m.forward(z), atol=1e-12)
 
 
+def test_direction():
+    """向き: 全域の g・大きさだけ写す活性化・立体射影の座標（小さな値なし）。"""
+    assert rm.g_of_n(np.array([0.0]))[0] == 0.0 and rm.g_of_n(np.array([np.inf]))[0] == 1.0
+    assert abs(rm.g_of_n(np.array([1.0]))[0] - rm.LOG2) < 1e-15
+    # polar_g = 大きさを g(|z|) に、向きはそのまま、0 → 0
+    Z = R.normal(size=(200, 4)) * np.exp(R.normal(size=(200, 1)) * 3); Z[0] = 0
+    W = rm.polar_g(Z); r = np.linalg.norm(Z, axis=-1)
+    assert np.all(W[0] == 0)
+    assert np.allclose(np.linalg.norm(W[1:], axis=-1), rm.g_of_logn(np.log(r[1:])), atol=1e-14)
+    assert np.allclose(W[1:] / np.linalg.norm(W[1:], axis=-1, keepdims=True), Z[1:] / r[1:, None], atol=1e-12)
+    z = R.normal(size=30) + 1j * R.normal(size=30); m = rm.PolarMap(target=rm.NapierG()); m.row.fit(np.ones(3))
+    assert np.allclose(m.forward(z), (lambda w: w[:, 0] + 1j * w[:, 1])(rm.polar_g(np.stack([z.real, z.imag], -1))), atol=1e-12)
+    # 立体射影: 端と自己関係
+    S = rm.Stereo
+    V = np.array([[0.0, 0, 0], [1.0, 0, 0], [0, 0.6, 0.8], [1e8, 0, 0]])
+    n = S.to_dir(V); assert np.allclose(np.linalg.norm(n, axis=-1), 1)
+    assert np.allclose(n[0], [1, 0, 0, 0]) and np.allclose(n[1], [0, 1, 0, 0]) and n[3, 0] < -1 + 1e-15
+    assert np.allclose(S.f(V)[:3], [1, 2, 2]) and abs(S.f(V)[3] - np.e) < 1e-7
+    assert np.allclose(S.angle(V)[:3], [0, np.pi / 2, np.pi / 2])
+    assert np.allclose(S.angle(V), rm.HalfAngle().forward(np.log(np.where(S.tan_half(V) > 0, S.tan_half(V), 1)))[[0, 1, 2, 3]] * [0, 1, 1, 1], atol=1e-7)
+    # 往復: v → 向き → v、任意のベクトル → v → 向き = z/|z|
+    Vr = R.normal(size=(300, 7)) * 3; assert np.allclose(S.of_vector(S.to_dir(Vr)), Vr, atol=1e-9)
+    Zr = R.normal(size=(300, 8)); assert np.allclose(S.to_dir(S.of_vector(Zr)), Zr / np.linalg.norm(Zr, axis=-1, keepdims=True), atol=1e-12)
+    # 0 は v = 0（arg 0 = 0）、負の実軸は外
+    E = np.array([[0.0, 0, 0], [-2.0, 0, 0], [3.0, 0, 0]])
+    assert np.all(S.of_vector(E) == 0) and list(S.outside(E)) == [0, 1, 0]
+    try:
+        import torch
+    except ImportError:
+        return
+    zt = torch.tensor(np.concatenate([np.zeros((1, 4)), R.normal(size=(5, 4))]), requires_grad=True)
+    rm.polar_g(zt).sum().backward(); assert torch.isfinite(zt.grad).all()
+    vt = torch.tensor(np.concatenate([np.zeros((1, 3)), R.normal(size=(5, 3))]), requires_grad=True)
+    S.g(vt).sum().backward(); assert torch.isfinite(vt.grad).all()
+    assert np.allclose(S.to_dir(vt.detach()).numpy(), S.to_dir(vt.detach().numpy()))
+    et = torch.tensor(E, requires_grad=True); S.of_vector(et).sum().backward(); assert torch.isfinite(et.grad).all()
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

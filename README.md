@@ -114,6 +114,26 @@ The direction u is kept. Ordinary forms have only elliptic directions; split for
 Multiplication within one plane is preserved; products of different directions generally leave
 the plane.
 
+## Directions (`polar_g`, `Stereo`)
+
+For a hypercomplex vector (last axis = components, index 0 = real part) the magnitude and the
+direction can be handled without adding any small constant:
+
+- `polar_g(z) = z·log(1 + 1/|z|)` maps the magnitude to g(|z|) = |z|·log(1 + 1/|z|) ∈ [0, 1)
+  (`NapierG`) and keeps the direction. Since g(r)/r = log(1 + 1/r), neither ÷|z| nor log|z|
+  appears; at z = 0 the rule a/0 = 0 gives log 1 = 0, so the output is 0. Usable as a network
+  activation (differentiable in torch, gradient 0 at z = 0). For complex numbers it equals
+  `PolarMap` with `NapierG` and scale 1.
+- `Stereo` keeps the direction as stereographic coordinates v ∈ ℝ^{M−1}, projected from the
+  point opposite the real axis: n = ((1 − |v|²), 2v)/(1 + |v|²), denominator ≥ 1. |v| = tan(φ/2)
+  with φ the angle from the real axis, and the direction of v is the rotation axis. v = 0 is φ = 0
+  (reachable, f = 1); |v| = 1 is φ = π/2 (orthogonal, the self-relation, f = 2); φ = π is only at
+  |v| = ∞ (unreachable, f → e). |v| is exactly the n of the `HalfAngle` target. `Stereo.g/f`
+  use `g_of_n`, which now returns the ends as values (n = 0 → 0, n = ∞ → 1).
+  `of_vector(z)` = Im z/(|z| + Re z) reads any vector; z = 0 gives v = 0 (as `arg 0 = 0`), and
+  the negative real axis (φ = π) gives v = 0 with `outside` = 1. A network that reads its output's
+  imaginary part directly as v cannot reach φ = π at all.
+
 ## Relators (relations between mapped values)
 
 - **Self-relation normalization**: `selfnorm_relation(li, lj, e1, e2, lr)` = a(ℓ_i − ℓ_j) + ℓ_r with
@@ -132,7 +152,7 @@ For example, total-arith-cuda's `(value, flag)` numbers can carry the mapped val
 their own flags, while `outside`/`exceed` here say whether a value left its range.
 
 ```bash
-python tests/test_range_maps.py        # 16 checks (… polar, split-complex, quadratic/split algebras, table match with total-arith-cuda if present, torch parity)
+python tests/test_range_maps.py        # 17 checks (… polar, split-complex, quadratic/split algebras, directions, table match with total-arith-cuda if present, torch parity)
 python examples/ex1_rows.py            # where median, seen ends and beyond-range values land, per distribution
 python examples/ex2_faces_and_relators.py
 python examples/ex3_targets.py         # the same values through every target; closed compositions
@@ -164,6 +184,11 @@ python examples/ex4_polar.py           # complex plane into the disk / annulus; 
 - **二次代数と分解型** `QuadPolarMap`: Cayley–Dickson の段ごとの符号 γ（全段 −1 で ℂ/ℍ/𝕆/セデニオン、+1 を混ぜると分解型）。x = a + v で v² = −q(v) は実数、
   q の符号で虚部の向きが三種類: q > 0 は楕円型（回転, 複素数の平面 → 位相はそのまま）、q < 0 は双曲型（ブースト, 分解型複素数の平面 → ラピディティを写す・光円錐は零因子）、
   q = 0 は放物型（光的, 双対数の平面）。普通の型は楕円だけ、4 次元以上の分解型は楕円と双曲が混ざる。total-arith-cuda と同じ規約（依存せず、両方あれば表の一致をテスト）。
+- **向き** `polar_g`・`Stereo`: 多元数のベクトル（最後の軸 = 成分）を、小さな値を足さずに大きさと向きに分ける。
+  `polar_g(z) = z·log(1 + 1/|z|)` は大きさだけを g(|z|) ∈ [0, 1) に写し向きはそのまま（g(r)/r = log(1 + 1/r) なので ÷|z| も log|z| も出ない;
+  z = 0 は a/0 = 0 で 0、網の活性化に使える）。`Stereo` は向きを立体射影の座標 v で持つ（射影の中心 = 実軸の逆向き）: |v| = tan(φ/2)、
+  v = 0 が φ = 0（届く, f = 1）、|v| = 1 が直交（自己関係, f = 2）、φ = π は |v| = ∞ にしかない（届かない, f → e）。|v| は写し先 HalfAngle の n そのもの。
+  `g_of_n` は端も値で返す（n = 0 → 0、n = ∞ → 1）。
 - **選び方の目安** `suggest`: 裾が切れる量は累積分布、重い裾の正の量は中央値で尺度を決める `Positive`、ふた山は累積分布で一山に。
   端の推定は推定でしかない（正規分布の裾が有限に見えることがある）。
 - **関係子の側**: 自己関係 2 への正規化、顔を移すときの共役（端は動かない・2 は伸縮の不動点・負の伸縮は 1 と e の入れ替え = 否定）、
