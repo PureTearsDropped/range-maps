@@ -139,8 +139,9 @@ def _to_proj(xp, a, h):
 
 
 def _renorm(xp, w, s_):
+    """最大成分 1 に。(0, 0)（∞ × 0 など）は 0 = (0, 1) と約束する。"""
     k = xp.maximum(_amax(xp, w), s_)
-    return _safe_div(xp, w, k), _safe_div(xp, s_, k)
+    return _safe_div(xp, w, k), _where(xp, k == 0, xp.ones_like(s_), _safe_div(xp, s_, k))
 
 
 def _from_proj(xp, w, s_):
@@ -153,8 +154,8 @@ def lift_mul(L1, L2, gammas=None):
     A = L1.shape[-1] - 1
     (a1, h1), (a2, h2) = _split(L1), _split(L2); xp = _xp(L1); p = cd_prod(a1, a2, gammas)
     if A in NORMED and (gammas is None or all(g == -1 for g in gammas)):
-        d = 1 + h1 * h2
-        return _cat(xp, [p / d, (h1 + h2) / d])
+        d = 1 + h1 * h2; bad = d == 0; dd = _where(xp, bad, xp.ones_like(d), d)        # 南極 × 北極（0 × ∞）は南極と約束
+        return _cat(xp, [_where(xp, bad, xp.zeros_like(p), p / dd), _where(xp, bad, -xp.ones_like(d), (h1 + h2) / dd)])
     w1, s1 = _renorm(xp, *_to_proj(xp, a1, h1)); w2, s2 = _renorm(xp, *_to_proj(xp, a2, h2))     # 一般形: (w₁w₂, s₁s₂)
     return _from_proj(xp, cd_prod(w1, w2, gammas), s1 * s2)
 

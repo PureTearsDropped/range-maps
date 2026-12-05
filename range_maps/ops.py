@@ -23,7 +23,9 @@
       padd   (2a₁a₂, 2(a₁b₂ + a₂b₁))/(a₁a₂ + a₁b₂ + a₂b₁)            n₁ + n₂
       ppow   (2aᵏ, 2bᵏ)/(aᵏ + bᵏ)                                  n^k（k は正の整数）
       precip (b, a)                                                1/n（0 と ∞ も入れ替わるだけで表せる）
-  残る誤差は演算ごとの相対誤差 ε（積み重なる）と、表せる範囲の外での端へのつぶれ。a = 0 と b = 0 を掛ける（∞ × 0）は 0/0（数学的にも決まらない）。
+  残る誤差は演算ごとの相対誤差 ε（積み重なる）と、表せる範囲の外での端へのつぶれ。a = 0 と b = 0 を掛ける（∞ × 0）は近づき方の情報が
+  丸めで消えた後の形なので値が決まらない — 0（始まり）と約束する（測度論の 0·∞ = 0、a/0 = 0 と同じ流儀: 届く点が届かない点を吸い込む）。
+  遠さを残したいなら range_maps.proj の指数つき（∞ も 0 もちょうどには落ちないので、積が計算で出る）。
 """
 from ._backend import _xp
 
@@ -39,8 +41,9 @@ def n_of_t(t):
 
 
 def oplus(t1, t2):
-    """n₁·n₂ の t（掛け算 = 関係を繋ぐ）。"""
-    return (t1 + t2) / (1 + t1 * t2)
+    """n₁·n₂ の t（掛け算 = 関係を繋ぐ）。0 × ∞（−1 と 1, 丸めで端に落ちた後だけ起きる）は 0（始まり, −1）と約束する。"""
+    xp = _xp(t1 * t2); den = 1 + t1 * t2; bad = den == 0
+    return xp.where(bad, -xp.ones_like(den), (t1 + t2) / xp.where(bad, xp.ones_like(den), den))
 
 
 def boxplus(t1, t2):
@@ -97,21 +100,24 @@ def logn_of_pair(P):
     xp = _xp(P); return xp.log(P[..., 1]) - xp.log(P[..., 0])
 
 
+def _ratio(xp, a, b):
+    """(a, b) を a + b = 2 に。両方 0（∞ × 0 など）は 0 = (2, 0) と約束する。"""
+    s = a + b; bad = s == 0; ss = xp.where(bad, xp.ones_like(s), s)
+    return _pair(xp, xp.where(bad, 2 * xp.ones_like(a), 2 * a / ss), xp.where(bad, xp.zeros_like(b), 2 * b / ss))
+
+
 def pmul(P1, P2):
-    xp = _xp(P1); a, b = P1[..., 0] * P2[..., 0], P1[..., 1] * P2[..., 1]; s = a + b
-    return _pair(xp, 2 * a / s, 2 * b / s)
+    xp = _xp(P1); return _ratio(xp, P1[..., 0] * P2[..., 0], P1[..., 1] * P2[..., 1])
 
 
 def padd(P1, P2):
-    xp = _xp(P1); a = P1[..., 0] * P2[..., 0]; b = P1[..., 0] * P2[..., 1] + P2[..., 0] * P1[..., 1]; s = a + b
-    return _pair(xp, 2 * a / s, 2 * b / s)
+    xp = _xp(P1); return _ratio(xp, P1[..., 0] * P2[..., 0], P1[..., 0] * P2[..., 1] + P2[..., 0] * P1[..., 1])
 
 
 def ppow(P, k):
     if int(k) != k or k < 1:
         raise ValueError('k は正の整数')
-    xp = _xp(P); a, b = P[..., 0] ** int(k), P[..., 1] ** int(k); s = a + b
-    return _pair(xp, 2 * a / s, 2 * b / s)
+    xp = _xp(P); return _ratio(xp, P[..., 0] ** int(k), P[..., 1] ** int(k))
 
 
 def precip(P):

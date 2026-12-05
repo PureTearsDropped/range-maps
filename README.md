@@ -99,7 +99,12 @@ Multiplying by 10 forty times in float32 reads back 10⁴⁰ exactly (beyond flo
 while t alone has rounded to 1 by 10¹⁰. What remains: a relative error ε per operation (it
 accumulates), the collapse onto an end once a or b underflows (float32 ≈ 10^±38 with subnormals
 down to 10^±45; float64 ≈ 10^±308), genuine cancellation where the problem itself cancels, and
-∞ × 0 (a = 0 times b = 0), which is 0/0 because it is undetermined.
+∞ × 0 (a = 0 times b = 0): the information on how each side was approached has been rounded away,
+so the value is undetermined. It is defined as 0 (the start), as in measure theory (0·∞ = 0) and in
+line with a/0 = 0: the reachable point absorbs the unreachable one. The same convention applies to
+`oplus` (−1 ⊕ 1), `lift_mul` (south pole × north pole, either order) and the projective (0, 0)
+(also ∞ − ∞). With the exponent form in `proj` neither side ever rounds to exactly 0, so the
+product is computed instead (10⁶⁰⁰ × 10⁻⁶⁰⁰ = 1 in float32).
 
 ## 4. Hypercomplex values (`hyper`)
 
@@ -210,7 +215,7 @@ the exponent matters where the size itself is needed (`logsize_e`, unproj).
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 21 checks (incl. float32 range, projective form)
+python tests/test_range_maps.py   # 22 checks (incl. float32 range, projective form, ∞ × 0)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -246,7 +251,9 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    定数倍・定数足し。逆数 −t だけは始まりと終わりを入れ替えるので [−1, 1) の外に出る。
    有限精度: t は ±1 の近くで丸まる（float32 で n ≳ 10⁷）。補助座標の対 (a, b) = (1 − t, 1 + t)（n = b/a）で持つと、大きな n は小さな a、小さな n は
    小さな b として相対精度のまま持て、積 `pmul`・和 `padd`・べき `ppow` は正の数の掛け算と足し算だけ（引き算なし）。float32 で 10 を 40 回掛けても
-   10⁴⁰ を正しく読み戻す（t だけなら 10¹⁰ で 1 に丸まる）。残るのは演算ごとの相対誤差・表せる範囲の外での端へのつぶれ・問題自体の打ち消し・∞ × 0。「1/n で符号が反転」「掛け算が ⊕ に閉じる」を満たすのは
+   10⁴⁰ を正しく読み戻す（t だけなら 10¹⁰ で 1 に丸まる）。残るのは演算ごとの相対誤差・表せる範囲の外での端へのつぶれ・問題自体の打ち消し・∞ × 0。
+   ∞ × 0（丸めで両端に落ちた後だけ起きる）は 0（始まり）と約束する（測度論の 0·∞ = 0、a/0 = 0 と同じ流儀: 届く点が届かない点を吸い込む; 左右どちらでも）。
+   射影座標の指数つきでは遠さが E に残るので、約束に頼らず計算で出る（float32 で 10⁶⁰⁰ × 10⁻⁶⁰⁰ = 1）。「1/n で符号が反転」「掛け算が ⊕ に閉じる」を満たすのは
    (n^k − 1)/(n^k + 1) で、n = 0 でも滑らかなのは k が正の整数のとき（いちばん素直なのが k = 1）。足りないのは引き算だけ。
 4. **多元数** `hyper`: ケイリー＝ディクソンの積 `cd_prod`（段ごとの符号 γ, total-arith-cuda と同じ規約・依存なし）。
    `lift(z) = (2z/(1 + |z|²), (|z|² − 1)/(|z|² + 1))` は A+1 次元の単位球へ。高さ h は n = |z|² の t（|z| ではなく |z|²: |z| は原点で微分できない）、

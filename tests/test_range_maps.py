@@ -386,6 +386,26 @@ def test_proj():
     assert torch.allclose(g1, g2, atol=1e-12)
 
 
+# ---------------------------------------------------------------- ∞ × 0 の約束（指数なし）と、指数つきでは計算で出ること
+def test_inf_times_zero():
+    from range_maps import proj as P
+    assert rm.oplus(-1.0, 1.0) == -1 and np.array_equal(rm.pmul(rm.pair_of_n(np.array(0.0)), rm.pair_of_n(np.array(np.inf))), [2, 0])
+    N, S = rm.lift(np.zeros((1, 4))), np.array([[0.0, 0, 0, 0, 1]])                        # 南極（0）と北極（∞）
+    for M in (rm.lift_mul(N, S), rm.lift_mul(S, N), P.lift_of_proj(P.mul(P.proj(np.zeros((1, 4))), np.array([[1.0, 0, 0, 0, 0]])))):
+        assert np.allclose(M, [[0, 0, 0, 0, -1]])                                            # 左右どちらでも 0（始まり）
+    S16 = np.zeros((1, 17)); S16[0, -1] = 1; assert np.allclose(rm.lift_mul(rm.lift(np.zeros((1, 16))), S16), np.r_[np.zeros(16), -1][None])
+    inf_m = P.add(np.array([[1.0, 0, 0, 0, 0]]), np.array([[-1.0, 0, 0, 0, 0]])); assert np.allclose(inf_m, [[0, 0, 0, 0, 1]])   # ∞ − ∞ も 0
+    f = np.float32; B, EB = P.proj_e(np.array([[1e30, 0, 0, 0]], dtype=f)); S, ES = P.proj_e(np.array([[1e-30, 0, 0, 0]], dtype=f))
+    b, eb, s_, es = B, EB, S, ES
+    for _ in range(19): b, eb = P.mul_e(b, eb, B, EB); s_, es = P.mul_e(s_, es, S, ES)
+    X, EX = P.mul_e(b, eb, s_, es); assert abs(P.logsize_e(X.astype(np.float64), EX)[0]) < 1e-5          # 10⁶⁰⁰ × 10⁻⁶⁰⁰ = 1
+    try:
+        import torch
+    except ImportError:
+        return
+    tt = torch.tensor([-1.0, 0.3], requires_grad=True); rm.oplus(tt, torch.tensor([1.0, 0.5])).sum().backward(); assert torch.isfinite(tt.grad).all()
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:
