@@ -378,9 +378,12 @@ v is kept in [½, 1) by powers of two (an exponent shift, no rounding), each num
 middle (no cancellation since |u| ≤ v/2), and the region of a result is decided by comparing B with
 3A. `tp_mul`, `tp_add`, `tp_div`, `tp_parallel`, `tp_pow` (square-and-multiply) and `tp_recip`
 ((u, v, r) → (−u, v, −r)) use only products, sums, comparisons and exponent shifts; one division is
-needed only to read a value out (`tri_of_tp`, `t_of_tp`). Measured against 1000-digit arithmetic the
-error stays within 2.5 times the error that rounding the inputs and the result already causes, in
-every pair of regions, in float32 and float64.
+needed only to read a value out (`tri_of_tp`, `t_of_tp`). v is only scaled down when it grows past
+2¹⁶ (shifting a subnormal u to the right would round it), and where a result cancels (products of
+opposite ends, i.e. ratios of the same end, and ⊕ in the middle) the difference is taken inside the
+formula, B − A = 2(v_end·e_start − v_start·e_end), with products split error-free (Dekker; products
+and sums only). Measured against 1000-digit arithmetic the error stays below the error that rounding
+the inputs and the result already causes, in every pair of regions, in float32 and float64.
 
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
 
@@ -522,8 +525,9 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    （0 は 0 のまま）、並列は逆数の双対。積・和・べきは大きいほうが 1 の対で正の数の積と和だけ、真ん中の結果は t の式か反対の端どうしの比 (B − A)/(A + B)。行は `row.tri(x)`。
    **射影化した 3 領域の形** `triproj`（ユーザ案）: t = r + u/v として 3 領域のずれを比のまま持ち、演算に割り算を使わない。v は 2 のべきで [½, 1) に割り直す（指数をずらすだけ）。
    対は共通因子 1/v を払った (|u|, 2v − |u|)・(v − u, v + u)、結果の領域は B と 3A の比較だけで決める。`tp_mul`・`tp_add`・`tp_div`・`tp_parallel`・`tp_pow`（2 進のべき乗）・
-   `tp_recip`（(u, v, r) → (−u, v, −r)）は積・和・比較・指数のずらしだけで、割り算は読み出し（`tri_of_tp`・`t_of_tp`）の 1 回だけ。1000 桁の計算と比べ、どの領域の組でも
-   入力と結果の丸めで避けられない誤差の 2.5 倍以内（float32・float64）。
+   `tp_recip`（(u, v, r) → (−u, v, −r)）は積・和・比較・指数のずらしだけで、割り算は読み出し（`tri_of_tp`・`t_of_tp`）の 1 回だけ。v を縮めるのは 2¹⁶ を超えたときだけ（非正規数の u を右にずらすと丸まるため）。
+   打ち消しの起きる所（反対の端どうしの積 = 同じ端どうしの比、真ん中の ⊕）は展開して差を式の中で取り（B − A = 2(v_終わり·e_始まり − v_始まり·e_終わり)）、積は Dekker の方法で誤差なしに分ける。
+   1000 桁の計算と比べ、どの領域の組でも入力と結果の丸めで避けられない誤差より小さい（float32・float64）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。

@@ -1,8 +1,9 @@
 # ⚠️ 生成AI使用・要検証 / AI-assisted; verify.
 """射影化した 3 領域の形 — t = r + u/v（ユーザ案）。3 領域の形（range_maps.tri）の精度を保ったまま、演算に割り算を使わない。
 
-  r ∈ {−1, 0, 1} は最も近い点、u/v はそこからの符号つきのずれ（tri の s）を比のまま持つ。v は 2 のべきで [½, 1) に割り直す
-  （指数をずらすだけで丸めが入らず、割り算器もいらない）。割り算が要るのは、最後に t や s として読み出すとき（t_of_tp・tri_of_tp）だけ。
+  r ∈ {−1, 0, 1} は最も近い点、u/v はそこからの符号つきのずれ（tri の s）を比のまま持つ。v は 2 のべきで [½, 2¹⁶) に保つ
+  （指数をずらすだけ; 小さくする向きは v が大きすぎるときだけにする — 非正規数の u を右にずらすと丸まるため）。
+  打ち消しの起きる所（反対の端どうしの積 = 同じ端どうしの比、真ん中の ⊕）は、展開して差を式の中で取り、積は Dekker の方法で誤差なしに分ける（掛け算と足し算だけ）。割り算が要るのは、最後に t や s として読み出すとき（t_of_tp・tri_of_tp）だけ。
 
       対（共通因子 1/v を払った形）  端の領域 (|u|, 2v − |u|)、真ん中 (v − u, v + u)（|u| ≤ v/2 なので桁落ちしない）
       領域の判定                   n = B/A を B ≥ 3A・A ≥ 3B の比較だけで
@@ -42,9 +43,35 @@ def _exp2(xp, x):
     return np.frexp(x)[1]
 
 
+_BIG = 16                         # v を 2 のべきで縮めるのは 2^_BIG を超えたときだけ（縮めると非正規数の u が丸まるため）
+
+
+def _lazy(xp, e):
+    """2 のべきの指数のずらし: 大きくする向き（e ≤ 0）は毎回（非正規数でも正確）、小さくする向きは e > _BIG のときだけ。"""
+    return _f(xp, e <= 0, e, _f(xp, e > _BIG, e, xp.zeros_like(e)))
+
+
 def _renorm(xp, u, v):
-    """v を [½, 1) に（u も同じ 2 のべきで; 丸めなし）。v = 0 は起きない形で使う。"""
-    e = _exp2(xp, v); return _pow2(xp, u, e), _pow2(xp, v, e)
+    """v を [½, 2^_BIG) に（u も同じ 2 のべきで）。非正規数の u を右にずらして丸めないよう、縮めるのは v が大きすぎるときだけ。"""
+    e = _lazy(xp, _exp2(xp, v)); return _pow2(xp, u, e), _pow2(xp, v, e)
+
+
+def _split(xp, a):
+    """Veltkamp の分割 a = hi + lo（掛け算と足し算だけ）。"""
+    c = (2.0 ** ((np.finfo(np.float32).nmant + 2) // 2 if a.dtype in (np.float32, getattr(xp, 'float32', None)) else (np.finfo(np.float64).nmant + 2) // 2) + 1) * a
+    hi = c - (c - a); return hi, a - hi
+
+
+def _two_prod(xp, a, b):
+    """a·b = p + err をちょうど（Dekker; 割り算なし）。"""
+    p = a * b; ah, al = _split(xp, a); bh, bl = _split(xp, b)
+    return p, ((ah * bh - p) + ah * bl + al * bh) + al * bl
+
+
+def _dot2(xp, a, b, c, d):
+    """a·b + c·d を、積を誤差なしに分けてから足す（打ち消しても相対精度が残る）。"""
+    p, ep = _two_prod(xp, a, b); q, eq = _two_prod(xp, c, d)
+    return (p + q) + (ep + eq)
 
 
 def _close(xp, u, v, r):
@@ -101,7 +128,7 @@ def _is_zero(P):
 
 def _from_AB(xp, A, B, um, vm):
     """n = B/A → (u, v, r)。領域は比較だけ。真ん中は渡された (um, vm)。"""
-    e = _exp2(xp, xp.maximum(A, B)); A, B = _pow2(xp, A, e), _pow2(xp, B, e)          # 大きいほうを [½, 1) に（丸めなし）
+    e = _lazy(xp, _exp2(xp, xp.maximum(A, B))); A, B = _pow2(xp, A, e), _pow2(xp, B, e)   # 小さすぎれば大きくする（丸めなし）
     hi, lo = B >= 3 * A, A >= 3 * B; tot = A + B
     u = _f(xp, hi, -2 * A, _f(xp, lo, 2 * B, um)); v = _f(xp, hi | lo, tot, vm)
     return _close(xp, u, v, _tri._region(xp, hi, lo))
@@ -110,14 +137,18 @@ def _from_AB(xp, A, B, um, vm):
 def tp_mul(X, Y):
     xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair(X), _pair(Y); A, B = a1 * a2, b1 * b2
     (u1, v1, r1), (u2, v2, r2) = X, Y; opp = (r1 * r2) == -1; T1, T2 = _tnum(X), _tnum(Y)
-    um = _f(xp, opp, B - A, T1 * v2 + T2 * v1); vm = _f(xp, opp, A + B, v1 * v2 + T1 * T2)
+    # 反対の端どうし: B − A = 2(v_終わり·e_始まり − v_始まり·e_終わり)（展開して打ち消しを式の中で済ませ、積は誤差なしに分ける）
+    e1, e2 = xp.abs(u1), xp.abs(u2); x_end = r1 == 1
+    ve, ee, vs, es = _f(xp, x_end, v1, v2), _f(xp, x_end, e1, e2), _f(xp, x_end, v2, v1), _f(xp, x_end, e2, e1)
+    d_opp = 2 * _dot2(xp, ve, es, -vs, ee)
+    um = _f(xp, opp, d_opp, _dot2(xp, T1, v2, T2, v1)); vm = _f(xp, opp, A + B, v1 * v2 + T1 * T2)
     u, v, r = _from_AB(xp, A, B, um, vm); z = _is_zero(X) | _is_zero(Y)
     return _f(xp, z, xp.zeros_like(u), u), _f(xp, z, xp.ones_like(v), v), _f(xp, z, -xp.ones_like(r), r)
 
 
 def tp_add(X, Y):
     xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair(X), _pair(Y); (u1, v1, r1), (u2, v2, r2) = X, Y
-    e = _exp2(xp, xp.maximum(a1, a2)); a1s, a2s = _pow2(xp, a1, e), _pow2(xp, a2, e)    # a どうしを掛ける前に縮める（2 のべき）
+    e = _lazy(xp, _exp2(xp, xp.maximum(a1, a2))); a1s, a2s = _pow2(xp, a1, e), _pow2(xp, a2, e)   # a が小さすぎれば大きくしてから掛ける（丸めなし）
     A, B = a1 * a2s, b1 * a2s + b2 * a1s                                            # (a₁a₂, b₁a₂ + b₂a₁) を同じ 2^(−e) で
     # 真ん中の結果: どちらも真ん中なら ⊞ の分子分母, 始まりの近く＋真ん中は引き算のない形（tri._add_mid に v₁v₂ を掛けたもの）
     T1, T2 = _tnum(X), _tnum(Y)

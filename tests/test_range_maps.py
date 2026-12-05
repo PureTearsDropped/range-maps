@@ -896,6 +896,17 @@ def test_triproj():
         assert end[2][0] == 1 and end[0][0] < 0                                            # ∞ も終わりの一つ手前
         Rc = rm.tp_recip(rm.tp_recip(PX)); assert np.array_equal(Rc[0], PX[0]) and np.array_equal(Rc[2], PX[2])
     assert abs(rm.tri_of_tp(rm.tp_add(rm.tp_of_n(np.array([1e-200])), rm.tp_of_n(np.array([1.0]))))[0][0] / 5e-201 - 1) < 1e-12
+    f = np.float32; R2 = np.random.default_rng(11); one = rm.tp_of_n(np.array([1.0], dtype=f))            # 非正規数の u に 1 を掛けても比が変わらない（2 のべきで縮めない）
+    u = -f(R2.integers(1, 2 ** 23, 200)) * np.nextafter(f(0), f(1)); v = R2.uniform(0.5, 1, 200).astype(f)
+    P = rm.tp_mul((u, v, np.ones(200, dtype=np.int8)), (np.repeat(one[0], 200), np.repeat(one[1], 200), np.repeat(one[2], 200)))
+    assert np.all(P[0].astype(np.float64) * v.astype(np.float64) == u.astype(np.float64) * P[1].astype(np.float64))
+    for dt in (np.float32, np.float64):                                                      # 同じ端どうしの比（結果が真ん中）: 打ち消しを式の中で済ませる
+        e1 = np.array([1e-20, 1e-5, 0.3], dtype=dt); e2 = (e1 * dt(1 + 1e-3)).astype(dt); E1, E2 = e1.astype(np.float64), e2.astype(np.float64)
+        AB = E1 * (2 - E2) + (2 - E1) * E2
+        for r, X, Y, ex in ((1, -e1, -e2, 2 * (E2 - E1) / AB), (-1, e1, e2, 2 * (E1 - E2) / AB)):    # 展開した正確な形 t = 2(e₂ − e₁)/(A + B)（始まりの側は逆符号）
+            X, Y = (X, np.full(3, r, dtype=np.int8)), (Y, np.full(3, r, dtype=np.int8))
+            for got in (rm.tri_div(X, Y), rm.tri_of_tp(rm.tp_div(rm.tp_of_tri(X), rm.tp_of_tri(Y)))):
+                assert np.all(got[1] == 0) and np.all(np.abs(got[0].astype(np.float64) / ex - 1) < 8 * np.finfo(dt).eps), (dt, r, got[0], ex)
     try:
         import torch
     except ImportError:

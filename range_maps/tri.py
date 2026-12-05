@@ -142,9 +142,13 @@ def _from_AB(xp, A, B, mid):
 def tri_mul(X, Y):
     """n₁n₂。A = a₁a₂, B = b₁b₂（対は a + b = 2 のままで割らない: 積は 4 以下であふれず、最小の非正規数も残る）;
     真ん中の結果は、反対の端どうしなら (B − A)/(A + B)、それ以外は t の ⊕。ちょうどの 0 は入口で吸い込む（0 × 終わりの近く = 0）。"""
-    xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair_exact(X), _pair_exact(Y); A, B = _unit(xp, a1 * a2, b1 * b2)
+    xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair_exact(X), _pair_exact(Y); A0, B0 = a1 * a2, b1 * b2
+    m = _const(xp.maximum(A0, B0)); m = _f(xp, m > 0, m, xp.ones_like(m)); A, B = A0 / m, B0 / m
     opp = (X[1] * Y[1]) == -1; tot = A + B; tot1 = _f(xp, tot > 0, tot, xp.ones_like(tot))
-    mid = _f(xp, opp, (B - A) / tot1, oplus(t_of_tri(X), t_of_tri(Y)))
+    # 反対の端どうし: B − A = 2(e_始まり − e_終わり)（展開すると積の差が距離の差になる; 近ければ引き算は正確）
+    e1, e2 = xp.abs(X[0]), xp.abs(Y[0]); x_end = X[1] == 1
+    d_opp = 2 * (_f(xp, x_end, e2, e1) - _f(xp, x_end, e1, e2)) / m
+    mid = _f(xp, opp, d_opp / tot1, oplus(t_of_tri(X), t_of_tri(Y)))
     s, r = _from_AB(xp, A, B, mid); z = _is_zero(X) | _is_zero(Y)
     return _f(xp, z, xp.zeros_like(s), s), _f(xp, z, -xp.ones_like(r), r)
 
