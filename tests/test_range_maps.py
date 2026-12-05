@@ -702,6 +702,31 @@ def test_signed_any_real_algebra():
     assert (vv > -1).sum() == 6 and np.allclose(rm.sv_value(vv), 0)                                   # 打ち消しの 0: 箱には残る
 
 
+
+def test_signed_review_points():
+    """大きな表（256 成分以上）・log の大きさで下限を越える・法則は写した値では保たれ箱の中では基底による。"""
+    T = (np.arange(300)[:, None] + np.arange(300)[None, :]) % 300                              # 巡回群 ℤ₃₀₀
+    d = np.zeros((1, 300)); d[0, 5] = 1; e = np.zeros((1, 300)); e[0, 7] = 1
+    assert rm.sv_mul(rm.sv_unfactor((np.zeros(1), d)), rm.sv_unfactor((np.zeros(1), e)), table=T)[0, 12] == 0
+    R = np.random.default_rng(8); x0 = R.uniform(-1, 0.5, (3, 16)); x0[:, 2] = 0.999999
+    fp, fl = rm.sv_factor(x0), rm.sv_factor(x0, log=True); L0 = fl[0]
+    for _ in range(80):                                                                       # 総量 ≈ (2·10⁶)⁸¹ ≈ 10⁵¹⁰
+        fp = rm.sv_mul_f(fp, rm.sv_factor(x0)); fl = rm.sv_mul_f(fl, rm.sv_factor(x0, log=True))
+    assert np.any(fp[0][..., 0] == 0)                                                         # 対は float64 の下限で尽きる
+    assert np.allclose(fl[0], 81 * L0) and np.allclose(fl[1].sum(-1), 1)                    # log ならそのまま
+    y = rm.sv_mul(x0, x0); assert np.allclose(rm.sv_unfactor(rm.sv_mul_f(rm.sv_factor(x0, log=True), rm.sv_factor(x0, log=True))), y)
+    E = np.zeros((4, 4, 4))
+    for i in range(2):
+        for j in range(2):
+            for k in range(2):
+                E[2 * i + j, 2 * j + k, 2 * i + k] = 1
+    B = R.normal(size=(4, 4)); c = np.einsum('pa,qb,pqr,gr->abg', B, B, E, np.linalg.inv(B))
+    C = rm.table_signed(c); x, y, w = (rm.sv_of(R.normal(size=(10, 4))) for _ in range(3))
+    l = rm.sv_mul(rm.sv_mul(x, y, table=C), w, table=C); r = rm.sv_mul(x, rm.sv_mul(y, w, table=C), table=C)
+    assert np.allclose(rm.sv_value(l), rm.sv_value(r)) and not np.allclose(l, r)               # 写せば結合・箱の中は結合しない
+    assert rm.table_laws(rm.table_signed(E))['結合']                                           # 一つの行き先だけの表なら保たれる
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

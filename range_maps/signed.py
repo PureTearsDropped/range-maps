@@ -26,6 +26,9 @@
   頂点でない配分の C は確率的な積で、掛けるたびに向きが混ざる。法則は C の条件として読める（table_laws）。
 
   分けた形（sv_factor・sv_mul_f・sv_unfactor）: 大きさは補助座標の対、向きは配分のまま掛けるので、深い鎖でも途中で n を作らず極に丸まらない。
+  法則は写した値では元の代数どおりだが、箱の中の表現でも保たれるとは限らない: 各 (a, b) が一つの行き先だけを持つ表（ケイリー＝ディクソン・群・
+  ループ・係数 0/1 の行列）では保たれる（八元数の交代性 x(xy) = (xx)y も箱の中で成り立つ）が、基底を替えて係数が混ざった結合的な代数
+  （乱数の基底の 2×2 行列）は箱の中では結合しない。同じ値を表す箱のベクトルが、打ち消された分 c の違いで複数あるため。
   負の係数（打ち消し）のある代数: table_signed は任意の実数の構造定数を、成分を 2 倍にした負でない表にする（写すと元の積）。
   そのとき増幅 s(a, b) = Σ_g |c| が組ごとに違い、大きさが向きに依存する（sv_mul_f はその倍率も扱う）。
   構造定数の数: 一般の C は m³ 個。整数の表（ラテン方陣など）なら m² 個で、積も各 g に集まる項を足すだけ（O(m²)）。
@@ -107,7 +110,7 @@ _GATHER = {}
 
 def _gather_index(T):
     """整数の表 T → 各 g に集まる (a, b) の番号の表 (m, k)（足りない所は m² = 0 の列を指す）。"""
-    T = np.asarray(T); key = T.tobytes() + bytes(T.shape)
+    T = np.asarray(T); key = (T.shape, T.dtype.str, T.tobytes())                     # 形は tuple で（bytes(形) は 256 以上で壊れる）
     if key not in _GATHER:
         m = T.shape[0]; flat = T.reshape(-1); cnt = np.bincount(flat, minlength=m); k = int(cnt.max())
         G = np.full((m, k), m * m, dtype=np.int64)
@@ -141,11 +144,21 @@ def sv_mul(x, y, gammas=None, table=None):
     return t_of_n(_bilinear(n_of_t(x), n_of_t(y), table, gammas))
 
 
-def sv_factor(x):
-    """t のベクトル → 分けた形 (P, d): 大きさ = 総量の補助座標の対 P = (1 − t, 1 + t)（ops.pair_of_n, 相対精度のまま）、向き d = 配分（和 1）。"""
+def sv_factor(x, log=False):
+    """t のベクトル → 分けた形 (S, d): 向き d = 配分（和 1）。大きさ S は
+    log=False: 総量の補助座標の対 (1 − t, 1 + t)（ops.pair_of_n）— 有界で相対精度のまま。ただし float の下限で尽きる
+              （float64 で総量 ≈ 10^±308, float32 で 10^±38 を越えると a か b が 0 = 端そのものに落ちる）。
+    log=True : log 総量（実数一つ, 積は足し算）— 有界ではないが、深い鎖でもアンダーフローもオーバーフローもしない
+              （float64 で log が 10³⁰⁸ まで）。総量 0（全部偽）は −inf。"""
     from .ops import pair_of_n
-    n = n_of_t(x); N = n.sum(-1)
-    return pair_of_n(N), _safe_div(_xp(x), n, N[..., None])
+    xp = _xp(x); n = n_of_t(x); N = n.sum(-1); d = _safe_div(xp, n, N[..., None])
+    if log:
+        return xp.log(N), d
+    return pair_of_n(N), d
+
+
+def _is_log(f):
+    return f[0].ndim == f[1].ndim - 1
 
 
 def sv_mul_f(f1, f2, gammas=None, table=None):
@@ -154,15 +167,22 @@ def sv_mul_f(f1, f2, gammas=None, table=None):
     依存して k 倍になり、向きは割り直して配分のまま（t で [−1, 0]）。k = 0（構造の 0）は大きさ 0・向き全部 0。
     大きな n を作らず、深い鎖でも大きさは対で相対精度のまま・向きは和 1 のまま（極に丸まらない）。"""
     from .ops import pmul, pair_of_n
-    r = _bilinear(f1[1], f2[1], table, gammas); k = r.sum(-1)
-    return pmul(pmul(f1[0], f2[0]), pair_of_n(k)), _safe_div(_xp(r), r, k[..., None])
+    xp = _xp(f1[1]); r = _bilinear(f1[1], f2[1], table, gammas); k = r.sum(-1); d = _safe_div(xp, r, k[..., None])
+    if _is_log(f1):                                                                   # log の大きさ: 足すだけ（k = 0 は −inf）
+        return f1[0] + f2[0] + xp.log(k), d
+    return pmul(pmul(f1[0], f2[0]), pair_of_n(k)), d
 
 
 def sv_unfactor(f):
     """分けた形 → t のベクトル: n_k = d_k · b/a を t_k = (d_k b − a)/(d_k b + a) で（割り算 b/a をしない）。"""
+    xp = _xp(f[1])
+    if _is_log(f):                                                                    # t_k = tanh((log N + log d_k)/2), d_k = 0 は −1
+        L, d = f; pos = d > 0
+        u = L[..., None] + xp.log(xp.where(pos, d, xp.ones_like(d)))
+        return xp.where(pos, xp.tanh(0.5 * u), -xp.ones_like(d))
     P, d = f; a, b = P[..., :1], P[..., 1:]
     num, den = d * b - a, d * b + a
-    return _safe_div(_xp(d), num, den) + (den == 0) * -1.0
+    return _safe_div(xp, num, den) + (den == 0) * -1.0
 
 
 def table_signed(c):

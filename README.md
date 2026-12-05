@@ -313,6 +313,15 @@ the direction a distribution. Two kinds of zero separate: a structural zero (s =
 matrices) is all-false inside the box too, while a cancelling zero (v × v in so(3), sedenion zero
 divisors) keeps non-false components in the box. `table_laws` reports the gain range and structural zeros.
 
+Limits. The pair keeps relative precision only down to the float range (about 10^±308 in float64,
+10^±38 in float32); beyond that `sv_factor(x, log=True)` keeps the size as log of the total, which
+neither underflows nor overflows in deep chains but is no longer bounded. Laws of the original algebra
+always hold for the values read back with `sv_value`, but not necessarily for the vectors inside the
+box: they do when every (a, b) has a single target (Cayley–Dickson algebras — octonion alternativity
+x(xy) = (xx)y holds in the box too — groups, loops, matrices with 0/1 constants), but an associative
+algebra written in a mixed basis (2×2 matrices in a random basis) is not associative in the box, because
+one value has many box vectors that differ in the cancelled amount.
+
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
 
 - `PolarMap(row, chart)` maps z = r·e^{iθ} to chart(row(r))·e^{iθ}: the magnitude is mapped, the
@@ -440,6 +449,9 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    符号 στ·sign(c) の側の e_g へ |c|）。引き算は出ず、`sv_value` に写すと元の積（打ち消しは写すときに初めて起きる）。払うのは増幅 s(a, b) = Σ_g |c|（掛けたとき総量が何倍になるかが
    向きの組で変わる）: 全部 1（ケイリー＝ディクソン・群・ループ）でないと総量は掛け算でなく、大きさが向きに依存する（`sv_mul_f` はその倍率も扱い、向きは配分のまま）。
    0 は 2 種類に分かれる: 構造の 0（s = 0, 行列の E₁₁E₂₂）は箱の中でも全部偽、打ち消しの 0（so(3) の v × v・セデニオンの零因子）は箱に成分が残る。
+   限界: 補助座標の対は float の範囲（float64 で 10^±308）で尽きる。その先は `sv_factor(x, log=True)`（大きさを log 総量で, 有界ではないが深い鎖でもあふれない）。
+   元の代数の法則は `sv_value` で写した値では必ず成り立つが、箱の中のベクトルでも成り立つとは限らない: 各 (a, b) の行き先が一つの表（ケイリー＝ディクソン — 八元数の交代性も
+   箱の中で成り立つ —・群・ループ・係数 0/1 の行列）では保たれ、基底を混ぜた結合的な代数（乱数の基底の 2×2 行列）は箱の中では結合しない（同じ値に、打ち消された分の違う箱のベクトルが複数ある）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。
