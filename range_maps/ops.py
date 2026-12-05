@@ -78,9 +78,9 @@ def _pair(xp, a, b):
 
 def pair_of_n(n):
     """n → (2/(n + 1), 2n/(n + 1))。n ≥ 1 では b = 2/(1 + 1/n) として ∞ も (0, 2) に。"""
-    xp = _xp(n); big = n >= 1; ns = xp.where(big, n, xp.ones_like(n))
+    xp = _xp(n); big = n >= 1; ns = xp.where(big, n, xp.ones_like(n)); nl = xp.where(big, xp.zeros_like(n), n)
     a = 2 / (n + 1)
-    b = xp.where(big, 2 / (1 + 1 / ns), 2 * n / (n + 1))
+    b = xp.where(big, 2 / (1 + 1 / ns), 2 * nl / (nl + 1))                 # 使わない側に ∞ を入れない
     return _pair(xp, a, b)
 
 
