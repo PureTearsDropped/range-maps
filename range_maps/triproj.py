@@ -17,6 +17,7 @@
 """
 import numpy as np
 from ._backend import _xp, _const
+from . import _backend as _B
 from . import tri as _tri
 
 def _f(xp, c, a, b):
@@ -56,22 +57,8 @@ def _renorm(xp, u, v):
     e = _lazy(xp, _exp2(xp, v)); return _pow2(xp, u, e), _pow2(xp, v, e)
 
 
-def _split(xp, a):
-    """Veltkamp の分割 a = hi + lo（掛け算と足し算だけ）。"""
-    c = (2.0 ** ((np.finfo(np.float32).nmant + 2) // 2 if a.dtype in (np.float32, getattr(xp, 'float32', None)) else (np.finfo(np.float64).nmant + 2) // 2) + 1) * a
-    hi = c - (c - a); return hi, a - hi
-
-
-def _two_prod(xp, a, b):
-    """a·b = p + err をちょうど（Dekker; 割り算なし）。"""
-    p = a * b; ah, al = _split(xp, a); bh, bl = _split(xp, b)
-    return p, ((ah * bh - p) + ah * bl + al * bh) + al * bl
-
-
 def _dot2(xp, a, b, c, d):
-    """a·b + c·d を、積を誤差なしに分けてから足す（打ち消しても相対精度が残る）。"""
-    p, ep = _two_prod(xp, a, b); q, eq = _two_prod(xp, c, d)
-    return (p + q) + (ep + eq)
+    return _B._dot2(a, b, c, d)
 
 
 def _close(xp, u, v, r):
@@ -152,10 +139,16 @@ def tp_add(X, Y):
     A, B = a1 * a2s, b1 * a2s + b2 * a1s                                            # (a₁a₂, b₁a₂ + b₂a₁) を同じ 2^(−e) で
     # 真ん中の結果: どちらも真ん中なら ⊞ の分子分母, 始まりの近く＋真ん中は引き算のない形（tri._add_mid に v₁v₂ を掛けたもの）
     T1, T2 = _tnum(X), _tnum(Y)
-    num_b = v1 * v2 + T1 * v2 + T2 * v1 - 3 * T1 * T2; den_b = 3 * v1 * v2 - T1 * v2 - T2 * v1 - T1 * T2
+    # 真ん中どうし: ⊞ の分子 v₁v₂ + T₁v₂ + T₂v₁ − 3T₁T₂ は結果が基準に近いと打ち消す → 積を誤差なしに分け、補正つきで足す（3 = 1 + 2 でちょうど）
+    P = [_B._two_prod(v1, v2), _B._two_prod(T1, v2), _B._two_prod(T2, v1), _B._two_prod(T1, T2)]
+    num_b = _B._sum_c([P[0][0], P[1][0], P[2][0], -P[3][0], -2 * P[3][0], P[0][1], P[1][1], P[2][1], -P[3][1], -2 * P[3][1]])
+    den_b = 3 * v1 * v2 - T1 * v2 - T2 * v1 - T1 * T2                                    # 3v₁v₂ が勝つので打ち消さない
     sw = (r2 == -1) & (r1 == 0); us, vs_, um_, vm_ = _f(xp, sw, u2, u1), _f(xp, sw, v2, v1), _f(xp, sw, u1, u2), _f(xp, sw, v1, v2)
-    p1 = us * (vm_ - um_); q1 = 2 * vs_ - us                                         # b₁a₂·v₁v₂ と a₁·v₁
-    num_m = p1 + 2 * q1 * um_; den_m = p1 + (vm_ + um_) * q1 + q1 * (vm_ - um_)
+    q1 = 2 * vs_ - us                                                                  # a₁·v₁
+    # 始まりの近く＋真ん中: 分子 u_s(v_m − u_m) + 2q₁u_m を展開して u_s·v_m + 4u_m·v_s − 3u_m·u_s（積を誤差なしに分け、3 = 1 + 2 で補正つきで足す）
+    p1, p2, p3 = _B._two_prod(us, vm_), _B._two_prod(um_, vs_), _B._two_prod(um_, us)
+    num_m = _B._sum_c([p1[0], 4 * p2[0], -p3[0], -2 * p3[0], p1[1], 4 * p2[1], -p3[1], -2 * p3[1]])
+    den_m = us * (vm_ - um_) + (vm_ + um_) * q1 + q1 * (vm_ - um_)
     mixed = ((r1 == -1) & (r2 == 0)) | sw
     return _from_AB(xp, A, B, _f(xp, mixed, num_m, num_b), _f(xp, mixed, den_m, den_b))
 

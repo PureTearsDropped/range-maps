@@ -87,3 +87,36 @@ def _const(x):
     """値はそのまま・勾配は流さない（torch の detach）。対を縮める共通の数のように、結果（比）に効かない数に使う:
     それで割る項の勾配が打ち消し合って ∞ − ∞ = NaN になるのを避ける（数学的にも勾配は 0）。"""
     return x.detach() if _xp(x).__name__ == 'torch' else x
+
+
+def _split(a):
+    """Veltkamp の分割 a = hi + lo（掛け算と足し算だけ）。"""
+    xp = _xp(a); single = str(a.dtype).endswith('float32')
+    c = (4097.0 if single else 134217729.0) * a                                       # 2^12 + 1・2^27 + 1
+    hi = c - (c - a); return hi, a - hi
+
+
+def _two_prod(a, b):
+    """a·b = p + err をちょうど（Dekker; 割り算なし）。"""
+    p = a * b; ah, al = _split(a); bh, bl = _split(b)
+    return p, ((ah * bh - p) + ah * bl + al * bh) + al * bl
+
+
+def _two_sum(a, b):
+    """a + b = s + err をちょうど（Knuth）。"""
+    s = a + b; bb = s - a
+    return s, (a - (s - bb)) + (b - bb)
+
+
+def _sum_c(terms):
+    """項の和を、丸めの誤差を拾いながら（Ogita–Rump–Oishi の Sum2）。打ち消しても相対精度が残る。"""
+    s, c = terms[0], 0 * terms[0]
+    for x in terms[1:]:
+        s, e = _two_sum(s, x); c = c + e
+    return s + c
+
+
+def _dot2(a, b, c, d):
+    """a·b + c·d を、積を誤差なしに分けてから補正つきで足す。"""
+    p, ep = _two_prod(a, b); q, eq = _two_prod(c, d)
+    return _sum_c([p, q, ep, eq])

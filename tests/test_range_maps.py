@@ -917,6 +917,24 @@ def test_triproj():
     out.backward(); assert torch.isfinite(s.grad).all()
 
 
+
+def test_sum_cancellation():
+    """和の結果が基準に近いときの打ち消し（レビュー指摘: n ≈ 0.5 どうし・始まりの近く＋真ん中）: t の ⊞・3 領域・射影のどれも数 eps 以内。"""
+    from fractions import Fraction as Fr
+    R = np.random.default_rng(12)
+    for dt in (np.float32, np.float64):
+        t0 = dt(-1 / 3); a = (t0 + R.integers(-50, 50, 300).astype(dt) * np.spacing(t0)).astype(dt); b = a[::-1].copy()
+        n1 = R.uniform(0.05, 0.3, 300); c = rm.t_of_n(n1.astype(dt)); d = rm.t_of_n((1 - n1 + R.uniform(-1e-5, 1e-5, 300)).astype(dt))
+        for x, y in ((a, b), (c, d)):
+            ex = []
+            for xi, yi in zip(x, y):                                                          # 保持した入力から分数でちょうど
+                X, Y = Fr(float(xi)), Fr(float(yi)); n = (1 + X) / (1 - X) + (1 + Y) / (1 - Y); ex.append(float((n - 1) / (n + 1)))
+            ex = np.array(ex); ok = ex != 0
+            for got in (rm.boxplus(x, y), rm.t_of_tri(rm.tri_add(rm.tri_of_t(x), rm.tri_of_t(y))),
+                        rm.t_of_tp(rm.tp_add(rm.tp_of_t(x), rm.tp_of_t(y)))):
+                assert np.max(np.abs(got.astype(np.float64)[ok] - ex[ok]) / np.abs(ex[ok])) < 4 * np.finfo(dt).eps
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

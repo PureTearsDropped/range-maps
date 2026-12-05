@@ -38,6 +38,7 @@
   遠さを残したいなら range_maps.proj の指数つき（∞ も 0 もちょうどには落ちないので、積が計算で出る）。
 """
 from ._backend import _xp, _below, _floor_tiny, _const
+from . import _backend as _B
 
 
 def t_of_n(n):
@@ -65,7 +66,10 @@ def boxplus(t1, t2):
     a1, b1, a2, b2 = 1 - t1, 1 + t1, 1 - t2, 1 + t2
     s, q = b1 * a2 + b2 * a1, a1 * a2
     near = (t1 > 0) & (t2 > 0)
-    return _below(xp.where(near, (s - q) / (s + q), (1 + t1 + t2 - 3 * t1 * t2) / (3 - t1 - t2 - t1 * t2)))
+    # それ以外: 分子 1 + t₁ + t₂ − 3t₁t₂ は結果が基準に近いと打ち消す → 積を誤差なしに分け、3 = 1 + 2 として補正つきで足す
+    p, e = _B._two_prod(t1, t2); one = xp.ones_like(t1 * t2)
+    num = _B._sum_c([one, t1 + 0 * t2, t2 + 0 * t1, -p, -2 * p, -e, -2 * e])
+    return _below(xp.where(near, (s - q) / (s + q), num / (3 - t1 - t2 - t1 * t2)))
 
 
 def tpow(t, k):

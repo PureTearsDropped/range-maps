@@ -29,6 +29,7 @@
 import math
 import numpy as np
 from ._backend import _xp, _below, _floor_tiny, _const
+from . import _backend as _B
 from .ops import oplus, boxplus
 
 EDGE = 0.5                       # 領域の境界（t）。n では K = (1 + EDGE)/(1 − EDGE) = 3 と 1/K = ⅓（比べるために変えられる）
@@ -170,8 +171,15 @@ def _add_mid(X, Y):
     st, sm = _f(xp, sw, s2, s1), _f(xp, sw, s1, s2)
     b1, a1, a2, b2 = st, 2 - st, 1 - sm, 1 + sm
     mixed = ((r1 == -1) & (r2 == 0)) | sw
-    t_mixed = (b1 * a2 + 2 * a1 * sm) / (b1 * a2 + b2 * a1 + a1 * a2)
-    return _f(xp, mixed, t_mixed, boxplus(t_of_tri(X), t_of_tri(Y)))
+    # 始まりの近く＋真ん中: 分子 b₁a₂ + 2a₁t₂ を展開して s₁ + 4s₂ − 3s₁s₂（結果が基準に近いと打ち消す → 積 s₁s₂ を誤差なしに分け、
+    # 4 倍・2 倍はちょうどなので 3 = 1 + 2 として補正つきで足す; 4 − 3s₁ を先に作るとその丸めが残る）
+    pm, em = _B._two_prod(st, sm)
+    t_mixed = _B._sum_c([st, 4 * sm, -pm, -2 * pm, -em, -2 * em]) / (b1 * a2 + b2 * a1 + a1 * a2)
+    # 真ん中どうし: ⊞ の分子 1 + t₁ + t₂ − 3t₁t₂ を同じく（3 = 1 + 2 でちょうど）、分母は打ち消さない
+    t1, t2 = t_of_tri(X), t_of_tri(Y); p, e = _B._two_prod(t1, t2); one = xp.ones_like(t1)
+    num = _B._sum_c([one, t1, t2, -p, -2 * p, -e, -2 * e]); den = 3 - t1 - t2 - t1 * t2
+    both_mid = (r1 == 0) & (r2 == 0)
+    return _f(xp, mixed, t_mixed, _f(xp, both_mid, num / den, boxplus(t1, t2)))
 
 
 def _is_zero(T):
