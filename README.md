@@ -106,6 +106,13 @@ line with a/0 = 0: the reachable point absorbs the unreachable one. The same con
 (also ∞ − ∞). With the exponent form in `proj` neither side ever rounds to exactly 0, so the
 product is computed instead (10⁶⁰⁰ × 10⁻⁶⁰⁰ = 1 in float32).
 
+Zero only arises in a few ways: an exact 0 input, a product with exact 0, exact cancellation, a zero
+divisor — all truly 0 — or rounding of a small finite value. ∞ is never reached exactly, so s = 0
+always means overflow. `proj.mul_k` / `proj.add_k` carry a kind tag (`NORMAL`, `ROUNDED_ZERO`,
+`ROUNDED_INF`, `UNDETERMINED`): a true 0 times a rounded ∞ is exactly 0 (a computed result, not a
+convention, in either order); only rounded 0 × rounded ∞ and rounded ∞ − rounded ∞ are undetermined —
+they return 0 and say so with `UNDETERMINED`.
+
 ## 4. Hypercomplex values (`hyper`)
 
 Vectors have the components on the last axis (index 0 = real part). `cd_prod(x, y, gammas)` is
@@ -215,7 +222,7 @@ the exponent matters where the size itself is needed (`logsize_e`, unproj).
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 22 checks (incl. float32 range, projective form, ∞ × 0)
+python tests/test_range_maps.py   # 23 checks (incl. float32 range, projective form, ∞ × 0, zero kinds)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -253,7 +260,10 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    小さな b として相対精度のまま持て、積 `pmul`・和 `padd`・べき `ppow` は正の数の掛け算と足し算だけ（引き算なし）。float32 で 10 を 40 回掛けても
    10⁴⁰ を正しく読み戻す（t だけなら 10¹⁰ で 1 に丸まる）。残るのは演算ごとの相対誤差・表せる範囲の外での端へのつぶれ・問題自体の打ち消し・∞ × 0。
    ∞ × 0（丸めで両端に落ちた後だけ起きる）は 0（始まり）と約束する（測度論の 0·∞ = 0、a/0 = 0 と同じ流儀: 届く点が届かない点を吸い込む; 左右どちらでも）。
-   射影座標の指数つきでは遠さが E に残るので、約束に頼らず計算で出る（float32 で 10⁶⁰⁰ × 10⁻⁶⁰⁰ = 1）。「1/n で符号が反転」「掛け算が ⊕ に閉じる」を満たすのは
+   射影座標の指数つきでは遠さが E に残るので、約束に頼らず計算で出る（float32 で 10⁶⁰⁰ × 10⁻⁶⁰⁰ = 1）。
+   0 の出方は限られる（0 の入力・0 との積・ちょうどの打ち消し・零因子 = 本当の 0、丸めで落ちた = 本当は有限）、∞ は丸めでしか出ない。
+   指数なしでも `proj.mul_k`・`add_k` が印（普通・丸めで 0・丸めで ∞・決まらない）を運ぶと、本当の 0 × 丸めの ∞ はちょうど 0（計算の結果、左右どちらでも）、
+   決まらないのは丸めの 0 × 丸めの ∞ と ∞ − ∞ だけで、そのときは 0 を返して印で知らせる。「1/n で符号が反転」「掛け算が ⊕ に閉じる」を満たすのは
    (n^k − 1)/(n^k + 1) で、n = 0 でも滑らかなのは k が正の整数のとき（いちばん素直なのが k = 1）。足りないのは引き算だけ。
 4. **多元数** `hyper`: ケイリー＝ディクソンの積 `cd_prod`（段ごとの符号 γ, total-arith-cuda と同じ規約・依存なし）。
    `lift(z) = (2z/(1 + |z|²), (|z|² − 1)/(|z|² + 1))` は A+1 次元の単位球へ。高さ h は n = |z|² の t（|z| ではなく |z|²: |z| は原点で微分できない）、

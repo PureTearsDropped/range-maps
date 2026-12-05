@@ -411,6 +411,24 @@ def test_inf_times_zero():
     tt = torch.tensor([-1.0, 0.3], requires_grad=True); rm.oplus(tt, torch.tensor([1.0, 0.5])).sum().backward(); assert torch.isfinite(tt.grad).all()
 
 
+def test_zero_kinds():
+    """0 の出方の印: 本当の 0 × 丸めの ∞ はちょうど 0、丸めの 0 × 丸めの ∞ と ∞ − ∞ だけが決まらない。"""
+    from range_maps import proj as P
+    f = np.float32; E = np.eye(16)
+    N = lambda z: (P.proj(np.asarray(z, dtype=f)), np.zeros(len(z), dtype=int))
+    big, small, zero, one = N([[1e30, 0, 0, 0]]), N([[1e-30, 0, 0, 0]]), N([[0, 0, 0, 0]]), N([[1, 0, 0, 0]])
+    bb, ss = P.mul_k(*big, *big), P.mul_k(*small, *small)
+    assert bb[1][0] == P.ROUNDED_INF and ss[1][0] == P.ROUNDED_ZERO
+    for a, b in [(zero, bb), (bb, zero)]:
+        Pz, k = P.mul_k(*a, *b); assert k[0] == P.NORMAL and np.allclose(Pz, [[0, 0, 0, 0, 1]])       # ちょうど 0（左右どちらでも）
+    assert P.mul_k(*ss, *bb)[1][0] == P.UNDETERMINED and P.mul_k(*ss, *one)[1][0] == P.ROUNDED_ZERO
+    zd = P.mul_k(P.proj((E[1] + E[10])[None].astype(f)), np.zeros(1, int), P.proj((E[4] - E[15])[None].astype(f)), np.zeros(1, int))
+    assert zd[1][0] == P.NORMAL and np.allclose(P.unproj(zd[0]), 0)                                   # 零因子は本当の 0
+    assert P.add_k(*N([[3, 1, 0, 0]]), *N([[-3, -1, 0, 0]]))[1][0] == P.NORMAL                         # ちょうどの打ち消し
+    nbb = P.mul_k(*N([[-1e30, 0, 0, 0]]), *big)
+    assert P.add_k(*bb, *nbb)[1][0] == P.UNDETERMINED and P.add_k(*bb, *one)[1][0] == P.ROUNDED_INF
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

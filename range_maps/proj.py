@@ -149,3 +149,50 @@ def lift_of_proj_e(P, E):
     f = _pow2(xp, xp.abs(E)[..., None], s); pos = (E > 0)[..., None]
     w2 = _where(xp, pos, w, w / f); s2 = _where(xp, pos, s / f, s)        # E > 0: z が大きい → s を小さく
     return lift_of_proj(_cat(xp, [w2, s2]))
+
+
+# ---------------------------------------------------------------- 0 の出方の印（指数なしの形で ∞ × 0 を決めるため）
+# 0 が出てくる道は限られている: 入力が 0・0 との積・ちょうどの打ち消し・零因子 → 本当の 0（始まりに届いた）。丸めで小さすぎて 0 に落ちた → 本当は有限。
+# ∞ は厳密な計算では届かないので、s = 0 は必ず「丸めであふれた」。印 k を値に添えると、
+#   本当の 0 × 何でも（丸めであふれた ∞ も本当は有限）= ちょうど 0（約束ではなく計算の結果）
+#   丸めの 0 × 丸めの ∞ だけが決まらない → 0（始まり）を返し、印 3 で知らせる
+NORMAL, ROUNDED_ZERO, ROUNDED_INF, UNDETERMINED = 0, 1, 2, 3
+_TINY = 2.0 ** -120                                                     # これより小さい積の大きさで 0 になったら丸め（零因子ではない）
+
+
+def _kind_of(xp, P, k):
+    w, s = _split(P); wz = (_amax(xp, w) == 0)[..., 0]; sz = (s == 0)[..., 0]
+    k = xp.where(sz, xp.full_like(k, ROUNDED_INF), k)                  # s = 0 は必ず丸めの ∞
+    return wz, sz, k
+
+
+def mul_k(P1, k1, P2, k2, gammas=None):
+    """印つきの積。返り値 (P, k)。"""
+    xp = _xp(P1); (w1, s1), (w2, s2) = _split(P1), _split(P2)
+    z1, i1, k1 = _kind_of(xp, P1, k1); z2, i2, k2 = _kind_of(xp, P2, k2)
+    exact0 = (z1 & (k1 == NORMAL)) | (z2 & (k2 == NORMAL))
+    undet = ((k1 == ROUNDED_ZERO) & (k2 == ROUNDED_INF)) | ((k1 == ROUNDED_INF) & (k2 == ROUNDED_ZERO))
+    w = cd_prod(w1, w2, gammas); s = s1 * s2
+    wz = (_amax(xp, w) == 0)[..., 0]; tiny = ((_amax(xp, w1) * _amax(xp, w2))[..., 0] < _TINY)
+    k = xp.where(k1 > k2, k1, k2)                                        # 丸めの印は引き継ぐ
+    k = xp.where(wz & ~z1 & ~z2 & tiny, xp.full_like(k, ROUNDED_ZERO), k)  # 積が小さすぎて 0 に
+    k = xp.where(wz & ~z1 & ~z2 & ~tiny & (k == NORMAL), xp.full_like(k, NORMAL), k)   # 零因子: 本当の 0
+    k = xp.where((s == 0)[..., 0] & ~(i1 | i2) & ~exact0, xp.full_like(k, ROUNDED_INF), k)
+    k = xp.where(exact0, xp.full_like(k, NORMAL), xp.where(undet, xp.full_like(k, UNDETERMINED), k))
+    P = normalize(_cat(xp, [w, s]))
+    zero = _cat(xp, [xp.zeros_like(w), xp.ones_like(s)])
+    return _where(xp, (exact0 | undet)[..., None], zero, P), k
+
+
+def add_k(P1, k1, P2, k2):
+    """印つきの和。丸めの ∞ どうしが打ち消して (0, 0) になったら決まらない（印 3）。"""
+    xp = _xp(P1); (w1, s1), (w2, s2) = _split(P1), _split(P2)
+    _, i1, k1 = _kind_of(xp, P1, k1); _, i2, k2 = _kind_of(xp, P2, k2)
+    m = xp.maximum(s1, s2); r1, r2 = _safe_div(xp, s1, m), _safe_div(xp, s2, m)
+    w = w1 * r2 + w2 * r1; s = s1 * r2
+    both_inf = i1 & i2; wz = (_amax(xp, w) == 0)[..., 0]
+    k = xp.where(k1 > k2, k1, k2)
+    k = xp.where(i1 | i2, xp.full_like(k, ROUNDED_INF), xp.where((k1 == NORMAL) & (k2 == NORMAL), xp.full_like(k, NORMAL), k))
+    k = xp.where(both_inf & wz, xp.full_like(k, UNDETERMINED), k)
+    k = xp.where(~(i1 | i2) & ((s == 0)[..., 0]), xp.full_like(k, ROUNDED_INF), k)
+    return normalize(_cat(xp, [w, s])), k
