@@ -905,6 +905,10 @@ def test_triproj():
         d = np.nextafter(dt(0), dt(1)); i8 = lambda q: np.array([q], np.int8)
         X, Y = (np.array([d], dt), np.array([0.5], dt), i8(-1)), (np.array([-d], dt), np.array([0.75], dt), i8(1))
         assert abs(float(rm.t_of_tp(rm.tp_mul(X, Y))[0]) - 0.2) < 4 * np.finfo(dt).eps
+    for dt in (np.float16, np.float32, np.float64):                                           # 真ん中の非正規数（レビュー指摘: (δ, ½, 0) × 1 で δ が消えた）
+        d = np.nextafter(dt(0), dt(1)); X = (np.array([d], dt), np.array([0.5], dt), np.array([0], np.int8)); one = rm.tp_of_n(np.array([1.0], dt))
+        for P in (rm.tp_mul(X, one), rm.tp_div(X, one), rm.tp_mul(one, X)):
+            assert P[2][0] == 0 and float(P[0][0]) / float(P[1][0]) == 2 * float(d)
     for dt in (np.float32, np.float64):                                                      # 同じ端どうしの比（結果が真ん中）: 打ち消しを式の中で済ませる
         e1 = np.array([1e-20, 1e-5, 0.3], dtype=dt); e2 = (e1 * dt(1 + 1e-3)).astype(dt); E1, E2 = e1.astype(np.float64), e2.astype(np.float64)
         AB = E1 * (2 - E2) + (2 - E1) * E2

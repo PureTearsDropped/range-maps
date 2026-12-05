@@ -74,9 +74,13 @@ def _cap(xp, e, small):
     return _f(xp, (e > 0) & (small != 0), xp.minimum(e, room), e)
 
 
-def _lift_k(xp, a, b):
-    """対 (a, b) の小さいほうが非正規数なら、2 のべきで大きくする指数 k（大きいほうが型の指数の範囲の半分を超えない所まで）、それ以外は 0。"""
+def _lift_k(xp, a, b, u=None, r=None):
+    """対 (a, b) の小さいほう（真ん中の領域では u そのものも）が非正規数なら、2 のべきで大きくする指数 k
+    （大きいほうが型の指数の範囲の半分を超えない所まで）、それ以外は 0。真ん中では対 (v − u, v + u) がどちらも正規の大きさでも
+    u が非正規数だと積 u·v でアンダーフローする（レビュー指摘: (δ, ½, 0) × 1 で δ が消えた）。"""
     p, maxexp, tiny = _B._finfo(a); m = xp.maximum(a, b); small = xp.minimum(a, b)
+    if u is not None:
+        au = xp.abs(u); small = _f(xp, (r == 0) & (u != 0), xp.minimum(small, au), small)
     k = (maxexp // 2 - 2) - _exp2(xp, m)
     return _f(xp, (small < tiny) & (k > 0), k, xp.zeros_like(k))
 
@@ -84,7 +88,7 @@ def _lift_k(xp, a, b):
 def _lift_P(P):
     """(u, v, r) の対の小さいほうが非正規数なら u・v を同じ 2 のべきで大きくする（値は同じ; 後の計算は全部この倍率でそろう）。
     最小の非正規数どうしの積が丸まって 0.2 が 0.67 になっていた（レビュー指摘）。"""
-    u, v, r = P; xp = _xp(u); a, b = _pair(P); k = _lift_k(xp, a, b)
+    u, v, r = P; xp = _xp(u); a, b = _pair(P); k = _lift_k(xp, a, b, u, r)
     return _pow2(xp, u, -k), _pow2(xp, v, -k), r
 
 
