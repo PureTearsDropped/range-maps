@@ -89,8 +89,9 @@ def logsize(P):
 def add(P1, P2):
     """(w₁s₂ + w₂s₁, s₁s₂)。両方が ∞（s = 0）なら (w₁ + w₂, 0)（同じ向きの ∞ + ∞ は ∞; ちょうど逆向きだけ (0, 0)）。"""
     xp = _xp(P1); (w1, s1), (w2, s2) = _split(P1), _split(P2)
-    both = (s1 == 0) & (s2 == 0)
-    return normalize(_cat(xp, [_where(xp, both, w1 + w2, w1 * s2 + w2 * s1), s1 * s2]))
+    m = xp.maximum(s1, s2); r1, r2 = _safe_div(xp, s1, m), _safe_div(xp, s2, m)   # 大きい s で先に割る（両方巨大なとき s₁s₂ がアンダーフローしない）
+    both = m == 0
+    return normalize(_cat(xp, [_where(xp, both, w1 + w2, w1 * r2 + w2 * r1), s1 * r2]))
 
 
 def mul(P1, P2, gammas=None):

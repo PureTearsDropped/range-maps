@@ -187,7 +187,9 @@ the denominators vanish only when an input is the north pole, which is never rea
 So a "product then add a constant" layer can run entirely on the sphere:
 Y = lift_add(lift_mul(… lift_mul(L(z₁), L(z₂)) …), L(c)), bounded at every step without clipping.
 It computes the same function as working in the algebra and lifting at the end; what changes is
-that every intermediate value and gradient stays bounded, not what can be represented.
+that every intermediate value stays bounded, not what can be represented. Bounded values do not
+mean bounded gradients: the functions are smooth where defined, but derivatives grow near the poles,
+under cancellation (nearly opposite sums) and when dividing by values close to 0.
 
 **exp, log and powers in lifted coordinates** (no overflow; every Cayley–Dickson algebra, because a
 pure imaginary v has v² = −|v|² and one element's powers are associative). With z = a + v:
@@ -274,7 +276,7 @@ RK4 solution of F′ = Fω and F′ = ΩF for a non-commuting quaternion ω (the
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 27 checks (incl. float32 range, projective form, ∞ × 0, zero kinds)
+python tests/test_range_maps.py   # 28 checks (incl. float32 range, projective form, ∞ × 0, zero kinds)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -285,7 +287,9 @@ python examples/ex5_lift.py       # lift; products/sums in lifted coordinates; c
 Version 1.0.0 is the first public release. 0.8.0 reorganized the package around this flow (old
 modules `faces`, `targets`, `direction` and the f/g row methods were removed; `Positive` became
 `NonNegative`, where 0 is the reached start, not the reference); 1.0.0 added the projective form,
-division, exp/log/powers in lifted coordinates and the calculus module.
+division, exp/log/powers in lifted coordinates and the calculus module. 1.0.1 fixes values whose height
+had rounded to a pole being taken for the exact pole (`lift_inv`, `lift_outside`) and an intermediate
+underflow in `proj.add`.
 
 To cite, see [CITATION.cff](CITATION.cff) (DOI [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183) for 1.0.0).
 
@@ -335,8 +339,8 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    （高さは ⊕、横は積を割るだけ）、セデニオンと分解型は一般形 (2Dp, |p|² − D²)/(|p|² + D²)（非可換・非結合・零因子を保ち、零因子の積は始まりへ）。
    和 `lift_add` は向きの交差項 d = ⟨a₁, a₂⟩ が入る: 大きさ 1 の二つで h = 0.6（同じ向き）・1/3（直交, このとき ops.boxplus）・0（120°）・−1（逆向き, 打ち消して始まりへ）。
    共役・符号反転・逆元（逆元は始まりと終わりを入れ替える）。大きさの部分は順番にも括り方にもよらず、向きの部分が両方を持つ。
-   「掛けてから定数を足す」層は全部 球の上で計算でき、どの途中の値も勾配も有界（クリップなし）。ただし計算する関数は「代数で計算して最後に lift」と同じで、
-   変わるのは途中が有界になることで、表せる関数ではない。
+   「掛けてから定数を足す」層は全部 球の上で計算でき、どの途中の値も有界（クリップなし）。ただし計算する関数は「代数で計算して最後に lift」と同じで、
+   変わるのは途中が有界になることで、表せる関数ではない。値が有界でも勾配が有界とは限らない（定義された所では滑らかだが、極の近く・打ち消し・0 に近い値での割り算で大きくなる）。
    有限精度: 北極の近くで h は 1 に丸まるが、横 a が大きさを持ち、1 − h = |a|²/(1 + h) で引き算なしに出せる。lift・unlift は |z|² を作らないので
    float32 で 10⁻³⁰〜10³⁸ を往復し、普通の型の積を重ねてもそこまで大きさを保つ。和と一般形の積は同じ関数を射影座標 z = w/s で計算し、
    場所で書き方を変える（南側 (a, 1 − h)・北側 (向き·(1 + h), |a|)）。小さな数を 2 乗しないので float32 の 10⁻³⁰〜10³⁷ で丸め誤差（1e-7）のまま。

@@ -5,7 +5,7 @@ title: "range-maps: values with a reached start, a reference and an unreached en
 authors:
   - name: "PureTearsDropped"
 license: 0BSD
-version: "1.0.0"
+version: "1.0.1"
 date-released: "2026-12-05"
 doi: "10.5281/zenodo.24855183"
 repository-code: "https://github.com/PureTearsDropped/range-maps"

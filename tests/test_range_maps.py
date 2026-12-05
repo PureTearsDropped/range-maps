@@ -566,6 +566,18 @@ def test_calculus():
     assert np.abs(ends['right'] - ends['left']).max() > 1                                      # 非可換: 左右で違う
 
 
+def test_rounded_poles_regressions():
+    """丸めで極に見える値を、ちょうどの極と取り違えない（ユーザが GitHub のソースを読んで見つけた点）。"""
+    from range_maps import proj as P
+    for z, dt in [(1e-10, np.float64), (1e-4, np.float32)]:                         # 高さは −1 に丸まるが横に大きさが残る
+        L = rm.lift(np.array([[z, 0, 0, 0]], dtype=dt)); assert L[0, -1] == -1
+        assert abs(rm.unlift(rm.lift_inv(L))[0, 0] / (1 / z) - 1) < 1e-3
+    assert rm.lift_outside(rm.lift(np.array([[1e9, 0, 0, 0]])))[0] == 0 and rm.lift_outside(np.array([[0, 0, 0, 0, 1.0]]))[0] == 1
+    for v in (1e20, 1e25, 1e30):                                                     # proj.add: 両方巨大でも s₁s₂ をアンダーフローさせない
+        A = P.proj(np.array([[v, 0, 0, 0]], dtype=np.float32))
+        assert abs(P.unproj(P.add(A, A).astype(np.float64))[0, 0] / (2 * v) - 1) < 1e-6, v
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

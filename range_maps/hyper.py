@@ -113,9 +113,9 @@ def unlift(L):
 
 
 def lift_outside(L):
-    """北極（h = 1 = ∞, 届かない点）で 1。"""
-    xp = _xp(L); h = L[..., -1]
-    return _where(xp, h == 1, xp.ones_like(h), xp.zeros_like(h))
+    """ちょうど北極（a = 0, h = 1 = ∞, 届かない点）で 1。高さが 1 に丸まっただけの巨大な値（横に大きさが残る）は 0。"""
+    xp = _xp(L); h = L[..., -1]; pole = (h == 1) & (_amax(xp, L[..., :-1])[..., 0] == 0)
+    return _where(xp, pole, xp.ones_like(h), xp.zeros_like(h))
 
 
 def _split(L):
@@ -207,7 +207,7 @@ def cd_solve(a, b, side='right', gammas=None):
 
 def lift_inv(L):
     """lift(z⁺) = (ā, −h)。0（南極）の逆数は擬似逆で 0（南極のまま; 届かない北極を作らない）。"""
-    xp = _xp(L); south = (L[..., -1:] == -1)
+    xp = _xp(L); south = (L[..., -1:] == -1) & (_amax(xp, L[..., :-1]) == 0)      # ちょうど 0 だけ（高さが −1 に丸まった極小の値は横に大きさが残る）
     return _where(xp, south, L, _cat(xp, [cd_conj(L[..., :-1]), -L[..., -1:]]))
 
 
