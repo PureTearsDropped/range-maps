@@ -97,7 +97,11 @@ algebra. `recip` exchanges ⊞ with `parallel` (a De Morgan form) everywhere exc
 1 for n ≳ 10⁷ in float32 (≳ 10¹⁵ in float64): overflow is traded for loss of precision at the ends.
 The end is never reached, not even by rounding: every operation, chart and row stops one step before
 it (the largest float below the end), ⊞ is computed from 1 − t so it does not cancel near 1, and the
-pair keeps a = 1 − t above 0 (at the smallest positive float). Lifted values follow the same rule:
+pair keeps a = 1 − t above 0 (at the smallest positive float). The pair is the edge form: the
+smaller of a = 1 − t and b = 1 + t carries the value at full relative precision and tells which end
+is near, so the precision limit moves from 1 − 2⁻⁵³ (t) to about 1 − 10⁻³⁰⁸ (pair, float64). Every row
+gives the pair straight from the quantity without passing through t (`row.pair(x)`), and `pparallel`
+completes the pair operations. Lifted values follow the same rule:
 the height stops at the precision limit and never reaches the north pole (∞), while the horizontal
 part keeps the size, so `unlift` still reads 10³⁰ back in float32. Keeping the pair
 P = (a, b) = (1 − t, 1 + t) = (2/(n + 1), 2n/(n + 1)) (a + b = 2, n = b/a) holds large n as a small a
@@ -109,6 +113,7 @@ positive numbers — no subtraction, no cancellation:
 | n₁·n₂ | `pmul`: (2a₁a₂, 2b₁b₂)/(a₁a₂ + b₁b₂) |
 | n₁ + n₂ | `padd`: (2a₁a₂, 2(a₁b₂ + a₂b₁))/(a₁a₂ + a₁b₂ + a₂b₁) |
 | n^k | `ppow`: (2aᵏ, 2bᵏ)/(aᵏ + bᵏ) |
+| n₁n₂/(n₁ + n₂) | `pparallel`: (b₁a₂ + b₂a₁, b₁b₂), renormalised |
 | 1/n | `precip`: (b, a); the reciprocal of 0 stays 0, and the end is held one step before it (a = the smallest positive float) |
 
 Multiplying by 10 forty times in float32 reads back 10⁴⁰ exactly (beyond float32's maximum, 3.4e38),
@@ -404,7 +409,7 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    多元数の「割り算」は三つを分ける: `cd_inv`（共役による逆元 z̄/|z|², 0 は 0; z 自身の逆元）、a·b⁺（x b = a を解くのは交代的な八元数まで;
    セデニオンでは ab = 0 なら (ab)b⁺ = 0 ≠ a）、`cd_solve`（x b = a・b x = a を掛け算の行列のムーア＝ペンローズ擬似逆で: 零因子でも最小ノルムの最小二乗解）。
    印 `CONVENTION_ZERO`（約束の 0）: 有限値 ÷ 本当の 0、0 ÷ 0 を 0 にしたことを、計算の結果として本当に 0 になったもの（0 ÷ 非零・零因子・打ち消し）と区別し、後へ引き継ぐ。
-   有限精度: t は ±1 の近くで丸まる（float32 で n ≳ 10⁷）。ただし終わり 1 には丸めでも届かせない: どの演算・座標・行も「1 より小さい最大の数」で止め、⊞ は 1 − t から計算して 1 の近くで桁落ちせず、対の a = 1 − t は 0 にしない（最小の正の数で止める）。Lift の高さも同じで、精度の上限で止まり北極（∞）には届かない（横の成分が大きさを持つので float32 でも 10³⁰ を読み戻す）。補助座標の対 (a, b) = (1 − t, 1 + t)（n = b/a）で持つと、大きな n は小さな a、小さな n は
+   有限精度: t は ±1 の近くで丸まる（float32 で n ≳ 10⁷）。ただし終わり 1 には丸めでも届かせない: どの演算・座標・行も「1 より小さい最大の数」で止め、⊞ は 1 − t から計算して 1 の近くで桁落ちせず、対の a = 1 − t は 0 にしない（最小の正の数で止める）。対は端の形でもある（a = 1 − t と b = 1 + t の小さいほうが値を相対精度で持ち、どちらの端に近いかも分かる）ので、精度の上限は t の 1 − 2⁻⁵³ から対の約 1 − 10⁻³⁰⁸（float64）に広がる。どの行も t を通さず量から直接対を出す（`row.pair(x)`）。並列の和の対の版 `pparallel`。Lift の高さも同じで、精度の上限で止まり北極（∞）には届かない（横の成分が大きさを持つので float32 でも 10³⁰ を読み戻す）。補助座標の対 (a, b) = (1 − t, 1 + t)（n = b/a）で持つと、大きな n は小さな a、小さな n は
    小さな b として相対精度のまま持て、積 `pmul`・和 `padd`・べき `ppow` は正の数の掛け算と足し算だけ（引き算なし）。float32 で 10 を 40 回掛けても
    10⁴⁰ を正しく読み戻す（t だけなら 10¹⁰ で 1 の一つ手前に止まる）。残るのは演算ごとの相対誤差・表せる範囲の外での端の一つ手前へのつぶれ・問題自体の打ち消し・∞ × 0。
    ∞ × 0（丸めで両端に落ちた後だけ起きる）は 0（始まり）と約束する（測度論の 0·∞ = 0、a/0 = 0 と同じ流儀: 届く点が届かない点を吸い込む; 左右どちらでも）。

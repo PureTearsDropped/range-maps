@@ -17,8 +17,8 @@ import math
 import numpy as np
 from ._backend import _xp, _clip, _where, _np, _like
 from .charts import Tanh, LOG2
-from .ops import t_of_n
-from ._backend import _below
+from .ops import t_of_n, pair_of_n
+from ._backend import _below, _floor_tiny
 
 _T = Tanh()
 
@@ -34,6 +34,14 @@ class RangeMap:
     def t(self, x):
         """既定の座標: t = (n − 1)/(n + 1) ∈ [−1, 1)。"""
         return _T.forward(self.logn(x))
+
+    def pair(self, x):
+        """補助座標の対 (1 − t, 1 + t) を t を通さずに量から直接（終わりの近くも始まりの近くも相対精度のまま; 端の形）。
+        a = 2/(1 + n), b = 2n/(1 + n) を log n から両側で安定に。a は 0 にしない（終わりには届かない）。"""
+        xp = _xp(x); ln = self.logn(x); e = xp.exp(-xp.abs(ln))                    # e = exp(−|log n|) ≤ 1
+        lo, hi = 2 * e / (1 + e), 2 / (1 + e)                                      # 小さいほう・大きいほう
+        a = _where(xp, ln >= 0, lo, hi); b = _where(xp, ln >= 0, hi, lo)
+        return xp.stack([_floor_tiny(a), b], -1)
 
     def inverse_t(self, t):
         return self.x_of_logn(_T.inverse(t))
@@ -77,6 +85,7 @@ class NonNegative(RangeMap):
     def n(self, x):
         xp = _xp(x); return _clip(xp, x, lo=0.0) / self.c
     def t(self, x): return t_of_n(self.n(x))                              # 0 で正確に −1（log を通さない）
+    def pair(self, x): return pair_of_n(self.n(x))                        # 0 でちょうど (2, 0)
     def logn(self, x):
         xp = _xp(x); return xp.log(_clip(xp, x, lo=1e-300) / self.c)
     def x_of_logn(self, ln): return self.c * _xp(ln).exp(ln)
@@ -87,6 +96,8 @@ class NonNegative(RangeMap):
 class Probability(RangeMap):
     """[0, 1] の量（確率・真偽の確からしさ）。n = p / (1 − p)（オッズ）。偽 = 始まり（t = −1）, どちらとも言えない = 基準（t = 0）, 真 = 終わり（t → 1）。"""
     def t(self, p): return _below(2 * p - 1)                              # t = 2p − 1（閉じた式; p = 1 も 1 の一つ手前）
+    def pair(self, p):                                                     # (1 − t, 1 + t) = (2(1 − p), 2p) はちょうど; p = 1 は a を最小の正の数に
+        xp = _xp(p); q = _clip(xp, p, 0.0, 1.0); return xp.stack([_floor_tiny(2 * (1 - q)), 2 * q], -1)
     def logn(self, p):
         xp = _xp(p); q = _clip(xp, p, 1e-300, 1 - 1e-16); return xp.log(q) - xp.log1p(-q)
     def x_of_logn(self, ln):

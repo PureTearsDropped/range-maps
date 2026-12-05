@@ -17,7 +17,7 @@ from .charts import (Chart, Tanh, HalfAngle, Cayley, Arctan, Napier, NapierG, co
                      g_of_logn, logn_of_g, dg_dlogn)
 from .charts import Probability as ProbabilityChart
 from .ops import (t_of_n, n_of_t, oplus, boxplus, ominus, tpow, recip, parallel, scale, shift,
-                  pair_of_n, pair_of_t, t_of_pair, logn_of_pair, pmul, padd, pdiv, ppow, precip)
+                  pair_of_n, pair_of_t, t_of_pair, logn_of_pair, pmul, padd, pdiv, ppow, precip, pparallel)
 from .hyper import (NORMED, cd_prod, cd_conj, basis_squares, lift, lift_height, unlift, lift_outside,
                     lift_mul, lift_add, lift_conj, lift_neg, lift_inv, lift_div, cd_inv, cd_solve, lift_exp, lift_log, lift_pow, polar_tanh, polar_g, g_of_n, Stereo)
 from .signed import signed_table, table_of, table_tensor, table_signed, table_laws, sv_of, sv_value, sv_mul, sv_add, sv_neg, sv_conj, sv_one, sv_size, sv_split, sv_factor, sv_mul_f, sv_unfactor

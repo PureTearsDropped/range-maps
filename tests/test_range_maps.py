@@ -748,6 +748,14 @@ def test_open_end():
         for H in hs:
             assert np.all(H[..., -1] < 1), H
         assert abs(rm.unlift(L)[0, 0] / 1e30 - 1) < 1e-5 and rm.lift_outside(L)[0] == 0
+    r = rm.RealLine(c=0.0, s=1.0); x = np.array([-500.0, 0.0, 500.0, 3000.0])                 # 端の形: 量から t を通さず対へ
+    P = r.pair(x); assert np.all(P[..., 0] > 0) and np.all(r.t(x) < 1)
+    assert np.allclose(rm.logn_of_pair(P[:3]), r.logn(x[:3]), rtol=1e-12)                    # t なら 1 の一つ手前で止まる所も、対なら n ≈ 2^500 を読み戻す
+    m = rm.NonNegative(c=1.0); Pm = m.pair(np.array([0.0, 1e300]))
+    assert np.array_equal(Pm[0], [2, 0]) and abs(rm.logn_of_pair(Pm[1:])[0] - np.log(1e300)) < 1e-9
+    Pp = rm.Probability().pair(np.array([0.0, 0.25, 1.0])); assert np.allclose(Pp[:2], [[2, 0], [1.5, 0.5]]) and Pp[2, 0] > 0
+    A, B = rm.pair_of_n(np.array([2.0, 0.0])), rm.pair_of_n(np.array([3.0, 5.0]))
+    Q = rm.pparallel(A, B); assert np.isclose(rm.logn_of_pair(Q[:1])[0], np.log(6 / 5)) and np.array_equal(Q[1], [2, 0])
     for ch, hi in ((rm.HalfAngle(), np.pi), (rm.NapierG(), 1.0), (rm.Napier(), np.e), (rm.ProbabilityChart(), 1.0), (rm.Arctan(), np.pi / 2)):
         assert ch.forward(np.array([1e6]))[0] < hi
     try:
