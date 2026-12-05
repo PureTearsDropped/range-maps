@@ -362,7 +362,7 @@ one value has many box vectors that differ in the cancelled amount.
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 28 checks (incl. float32 range, projective form, ∞ × 0, zero kinds)
+python tests/test_range_maps.py   # 35 checks (incl. float32 range, projective form, ∞ × 0, zero kinds, open end, signed vectors)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)

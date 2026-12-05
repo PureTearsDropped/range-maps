@@ -154,7 +154,7 @@ def sv_factor(x, log=False):
               （float64 で総量 ≈ 10^±308, float32 で 10^±38 を越えると a か b が 0 = 端そのものに落ちる）。
     log=True : log 総量（実数一つ, 積は足し算）— 有界ではないが、深い鎖でもアンダーフローもオーバーフローもしない
               （float64 で log が 10³⁰⁸ まで）。総量 0（全部偽）は −inf。"""
-    xp = _xp(x); a, b = _floor_tiny(1 - x), 1 + x                                     # 成分ごとの対, n_k = b_k/a_k を作らない（入力が 1 でも a > 0）
+    xp = _xp(x); x = _below(x); a, b = 1 - x, 1 + x                                   # 成分ごとの対, n_k = b_k/a_k を作らない（入力の 1 は精度の上限として）
     amin = a.amin(-1, keepdim=True) if xp.__name__ == 'torch' else a.min(-1, keepdims=True)
     zero, pos = a == 0, amin > 0
     w = xp.where(zero, b, xp.where(pos, b * amin / xp.where(zero, xp.ones_like(a), a), xp.zeros_like(a)))   # w_k = n_k · amin ≤ b_k

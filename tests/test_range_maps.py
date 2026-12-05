@@ -764,6 +764,11 @@ def test_open_end():
         return
     xt = torch.tensor([1 - 1e-17, 0.5], dtype=torch.float64, requires_grad=True); y = rm.oplus(xt, xt)
     y.sum().backward(); assert (y < 1).all() and torch.isfinite(xt.grad).all()
+    for dt in (torch.float32, torch.float64):                                                # 入力がちょうど 1（範囲の外）でも値は範囲内・勾配は有限
+        x = torch.tensor([1.0, 1 - 1e-7, 0.5, 0.0, -0.99999, -1.0, 1.0, 0.3], dtype=dt, requires_grad=True); y = x.flip(0).detach()
+        outs = [rm.oplus(x, y), rm.boxplus(x, y), rm.parallel(x, y), rm.ominus(x, y), rm.sv_mul(x.reshape(1, 8), y.reshape(1, 8)), rm.sv_add(x, y)]
+        sum(o.sum() for o in outs).backward()
+        assert all(((o < 1) & (o >= -1)).all() for o in outs) and torch.isfinite(x.grad).all()
 
 
 if __name__ == '__main__':

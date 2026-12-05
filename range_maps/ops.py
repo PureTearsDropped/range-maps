@@ -57,7 +57,7 @@ def oplus(t1, t2):
 def boxplus(t1, t2):
     """n₁ + n₂ の t（足し算）。両方が正（1 の近くで分子・分母が両方 0 に近づき桁落ちする所）は a = 1 − t, b = 1 + t で
     t = (b₁a₂ + b₂a₁ − a₁a₂)/(b₁a₂ + b₂a₁ + a₁a₂)、それ以外は t の式のまま（−1 ⊞ t = t がちょうど成り立つ）。"""
-    xp = _xp(t1 * t2)
+    xp = _xp(t1 * t2); t1, t2 = _below(t1), _below(t2)                               # 入力がちょうど 1（範囲の外）でも精度の上限として受け取る
     a1, b1, a2, b2 = 1 - t1, 1 + t1, 1 - t2, 1 + t2
     s, q = b1 * a2 + b2 * a1, a1 * a2
     near = (t1 > 0) & (t2 > 0)
@@ -116,7 +116,7 @@ def pair_of_n(n):
 
 
 def pair_of_t(t):
-    xp = _xp(t); return _pair(xp, _floor_tiny(1 - t), 1 + t)
+    xp = _xp(t); t = _below(t); return _pair(xp, 1 - t, 1 + t)                      # 入力の 1 は精度の上限として
 
 
 def t_of_pair(P):

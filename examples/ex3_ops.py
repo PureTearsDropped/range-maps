@@ -11,7 +11,8 @@ print('n₁ =', n1, '  t₁ =', np.round(t1, 6)); print('n₂ =', n2, '  t₂ ='
 print('t₁ ⊕ t₂ =', np.round(rm.oplus(t1, t2), 6), '   t(n₁·n₂) =', np.round(rm.t_of_n(n1 * n2), 6))
 print('t₁ ⊞ t₂ =', np.round(rm.boxplus(t1, t2), 6), '   t(n₁+n₂) =', np.round(rm.t_of_n(n1 + n2), 6))
 print('t₁ の 3 乗（n³）=', np.round(rm.tpow(t1, 3), 6))
-print('逆数 1/n = −t:', np.round(rm.recip(t1), 6), '  ← 始まり −1 が終わり 1 へ（[−1, 1) の外）\n')
+print('逆数 1/n = −t:', np.round(rm.recip(t1), 6), '  ← 0 の逆数は 0（擬似逆: 始まり −1 は −1 のまま, 届かない終わり 1 を作らない）')
+print('どの結果も 1 には届かない（表示は 6 桁で丸めている）: いちばん大きい ⊕ の値 =', repr(float(rm.oplus(t1, t2).max())), '< 1\n')
 print('三つの点: −1 ⊕ t = −1（0 は掛けると吸い込む）:', rm.oplus(-1.0, 0.4), '  −1 ⊞ t = t（0 は足し算の単位元）:', rm.boxplus(-1.0, 0.4),
       '  0 ⊕ t = t（1 は掛け算の単位元）:', rm.oplus(0.0, 0.4))
 print('掛けて足す（Π の後に +c）も [−1, 1) から出ない: shift(t₁ ⊕ t₂, 0.5) =', np.round(rm.shift(rm.oplus(t1, t2), 0.5), 6))
