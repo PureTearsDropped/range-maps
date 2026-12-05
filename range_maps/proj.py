@@ -178,8 +178,11 @@ def lift_of_proj_e(P, E):
 # rng（numpy の Generator か torch の Generator）を渡すと、不明の値を代表値の代わりに乱数で引く（学習中の揺らぎ; 代表値はその平均 t = 0）:
 #   大きさ: t = (|z|² − 1)/(|z|² + 1) を (−1, 1) で一様に（ε〜∞）/ [−1, 1) で一様に（0〜∞）。射影座標で (u√(1 + t), √(1 − t))（割り算なし）
 #   向き: 分かっていればその向き、0〜∞ では球の上で一様に。乱数で埋めた値には入力からの勾配は流れない（もともと決まらない）
-NORMAL, ROUNDED_ZERO, ROUNDED_INF, UNKNOWN_NONZERO, UNKNOWN = 0, 1, 2, 3, 4
-NAMES = {NORMAL: '普通', ROUNDED_ZERO: '丸めで 0（境界以下）', ROUNDED_INF: '丸めで ∞（境界以上）', UNKNOWN_NONZERO: 'ε〜∞（大きさ不明）', UNKNOWN: '0〜∞（大きさ・向き不明）'}
+#   CONVENTION_ZERO  約束の 0: 本当の 0 で割った（有限値 ÷ 0, 0 ÷ 0 = 0 は a/0 = 0 の約束）。値は 0 として計算し、印は後へ引き継ぐ
+#                    （計算の結果として本当に 0 になった = 0 ÷ 非零・零因子・打ち消し とは区別する）
+NORMAL, ROUNDED_ZERO, ROUNDED_INF, UNKNOWN_NONZERO, UNKNOWN, CONVENTION_ZERO = 0, 1, 2, 3, 4, 5
+NAMES = {NORMAL: '普通', ROUNDED_ZERO: '丸めで 0（境界以下）', ROUNDED_INF: '丸めで ∞（境界以上）', UNKNOWN_NONZERO: 'ε〜∞（大きさ不明）',
+         UNKNOWN: '0〜∞（大きさ・向き不明）', CONVENTION_ZERO: '約束の 0（0 で割った）'}
 _TINY_PROD = 2.0 ** -120                                                # これより小さい積の大きさで 0 になったら丸め（零因子ではない）
 
 
@@ -229,7 +232,7 @@ def _random_dir(xp, w, rng):
 
 def _state(xp, P, k):
     w, s = _split(P)
-    zero = ((_amax(xp, w) == 0)[..., 0]) & (k == NORMAL)                # 本当の 0
+    zero = ((_amax(xp, w) == 0)[..., 0]) & ((k == NORMAL) | (k == CONVENTION_ZERO))   # 0 として計算する値（本当の 0 と約束の 0）
     inf = (k == ROUNDED_INF) | ((s == 0)[..., 0])                        # s = 0（ちょうど ∞ の入力）も丸めの ∞
     return w, s, zero, inf, k == ROUNDED_ZERO, (k == UNKNOWN_NONZERO) | (k == UNKNOWN), k == UNKNOWN
 
@@ -250,6 +253,7 @@ def mul_k(P1, k1, P2, k2, gammas=None, rng=None):
     k = xp.where((r1 & i2) | (i1 & r2), _K(xp, k, UNKNOWN_NONZERO), k)
     k = xp.where(u1 | u2, xp.where(uu1 | uu2, _K(xp, k, UNKNOWN), _K(xp, k, UNKNOWN_NONZERO)), k)
     k = xp.where(z1 | z2, _K(xp, k, NORMAL), k)                          # 本当の 0 × 何でも = ちょうど 0
+    k = xp.where((k1 == CONVENTION_ZERO) | (k2 == CONVENTION_ZERO), _K(xp, k, CONVENTION_ZERO), k)   # 約束の 0 は引き継ぐ
     P = base
     P = _where(xp, ((k == ROUNDED_ZERO) & under)[..., None], _pack(xp, ud * tiny, xp.ones_like(s)), P)
     P = _where(xp, ((k == ROUNDED_INF) & ((s == 0)[..., 0]))[..., None], _pack(xp, ud, xp.full_like(s, tiny)), P)
@@ -264,14 +268,21 @@ def mul_k(P1, k1, P2, k2, gammas=None, rng=None):
 
 
 def inv_k(P, k):
-    """印つきの逆数: 本当の 0 → 0、丸めの 0 → 丸めの ∞、丸めの ∞ → 丸めの 0（向きは共役）、不明は不明のまま。"""
+    """印つきの逆数: 本当の 0 → 0（印は約束の 0）、丸めの 0 → 丸めの ∞、丸めの ∞ → 丸めの 0（向きは共役）、不明は不明のまま。"""
     xp = _xp(P); tiny = _tiny(xp, P); w, s = _split(P)
     I = inv(P); d = _dir(xp, cd_conj(w))
     k2 = xp.where(k == ROUNDED_ZERO, _K(xp, k, ROUNDED_INF), xp.where(k == ROUNDED_INF, _K(xp, k, ROUNDED_ZERO), k))
+    k2 = xp.where(((_amax(xp, w) == 0)[..., 0]) & ((k == NORMAL) | (k == CONVENTION_ZERO)), _K(xp, k, CONVENTION_ZERO), k2)   # 0 で割った
     k2 = xp.where(((s == 0)[..., 0]) & (k == NORMAL), _K(xp, k, ROUNDED_ZERO), k2)   # ちょうど ∞ の入力は丸めの ∞ とみなす
     I = _where(xp, (k2 == ROUNDED_INF)[..., None], _pack(xp, d, xp.full_like(s, tiny)), I)
     I = _where(xp, (k2 == ROUNDED_ZERO)[..., None], _pack(xp, d * tiny, xp.ones_like(s)), I)
     return I, k2
+
+
+def div_k(P1, k1, P2, k2, gammas=None, side='right', rng=None):
+    """印つきの割り算 z₁ z₂⁺（'right'）か z₂⁺ z₁（'left'）。0 で割ると 0（印は約束の 0）。0 ÷ 非零 = 本当の 0（普通）。"""
+    I, ki = inv_k(P2, k2)
+    return mul_k(P1, k1, I, ki, gammas, rng) if side == 'right' else mul_k(I, ki, P1, k1, gammas, rng)
 
 
 def add_k(P1, k1, P2, k2, rng=None):
@@ -292,6 +303,7 @@ def add_k(P1, k1, P2, k2, rng=None):
     k = xp.where(bi & (c >= 0), _K(xp, k, ROUNDED_INF), k)
     k = xp.where(bi & (c < 0), xp.where((_amax(xp, d1 + d2) == 0)[..., 0], _K(xp, k, UNKNOWN), _K(xp, k, UNKNOWN_NONZERO)), k)
     k = xp.where(u1 | u2, _K(xp, k, UNKNOWN), k)
+    k = xp.where(((k1 == CONVENTION_ZERO) | (k2 == CONVENTION_ZERO)) & (k <= ROUNDED_INF), _K(xp, k, CONVENTION_ZERO), k)   # 約束の 0 を足した
     P = base
     P = _where(xp, ((k == ROUNDED_INF) & ((s == 0)[..., 0]))[..., None], _pack(xp, _dir(xp, w), xp.full_like(s, tiny)), P)
     if rng is None:

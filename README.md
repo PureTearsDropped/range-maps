@@ -119,6 +119,10 @@ directions are within 90° (|z₁ + z₂| ≥ the boundary). What stays unknown 
 `UNKNOWN` (0 to ∞: may be 0, direction unknown — exactly opposite ∞ + ∞). Their representative value
 is the reference, size 1 (the middle of t ∈ [−1, 1]), in the known direction (or the real axis).
 Not ε: two large values rounded to ∞ usually differ by something large, so ε would claim a size.
+`proj.inv_k` / `proj.div_k` add `CONVENTION_ZERO`: a finite value divided by a true 0 (and 0 ÷ 0)
+is 0 by the a/0 = 0 convention, tagged as such and carried forward — kept apart from a 0 that the
+computation really produced (0 ÷ nonzero, a zero divisor, exact cancellation). Dividing by a
+rounded 0 gives a rounded ∞.
 Passing `rng` (a numpy or torch Generator) samples unknown values instead — the size's t uniform on
 (−1, 1) (or [−1, 1) for `UNKNOWN`), the known direction kept, an unknown direction uniform on the
 sphere — like stochastic rounding: noise during training, the representative (its mean, t = 0) for
@@ -160,7 +164,13 @@ Operations that stay on the sphere, without leaving the lifted coordinates:
 | `lift_add` | d = ⟨a₁, a₂⟩, Q = 3 − h₁ − h₂ − h₁h₂ + 2d: h = (1 + h₁ + h₂ − 3h₁h₂ + 2d)/Q, a = 2((1−h₂)a₁ + (1−h₁)a₂)/Q | lift(z₁ + z₂) | any A |
 | `lift_conj`, `lift_neg` | (ā, h), (−a, h) | lift(z̄), lift(−z) | any A |
 | `lift_inv` | (ā, −h), the south pole stays | lift(z⁺) | pseudo-inverse: 0⁺ = 0 |
-| `lift_div` | lift_mul(L₁, lift_inv(L₂)) (or the left side) | lift(z₁z₂⁺) | any A |
+| `lift_div` | lift_mul(L₁, lift_inv(L₂)) (or the left side) | lift(z₁z₂⁺) | any A; solves x z₂ = z₁ only up to octonions |
+
+Three different "divisions", kept apart: `cd_inv(z)` = z̄/|z|² (0 ↦ 0) is z's own two-sided inverse
+in every Cayley–Dickson algebra; a·b⁺ equals the solution of x b = a only where the algebra is
+alternative (up to octonions) — for sedenions (ab)b⁺ = 0 ≠ a when ab = 0; `cd_solve(a, b, side)`
+solves x b = a (or b x = a) with the Moore–Penrose pseudo-inverse of the multiplication matrix:
+the minimum-norm least-squares answer, finite even for zero divisors and b = 0.
 
 Where |z₁z₂| = |z₁||z₂| (real, complex, quaternion, octonion — Hurwitz), the height of `lift_mul`
 is exactly ⊕ from section 3 and the direction is multiplied in order (and, for octonions, in the
@@ -235,7 +245,7 @@ the exponent matters where the size itself is needed (`logsize_e`, unproj).
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 24 checks (incl. float32 range, projective form, ∞ × 0, zero kinds)
+python tests/test_range_maps.py   # 25 checks (incl. float32 range, projective form, ∞ × 0, zero kinds)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -270,6 +280,9 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
 3. **t の上の演算** `ops`: 掛け算 ⊕ = (t₁ + t₂)/(1 + t₁t₂)、足し算 ⊞ = (1 + t₁ + t₂ − 3t₁t₂)/(3 − t₁ − t₂ − t₁t₂)、べき（正の整数）、
    定数倍・定数足し。割り算 ⊖ = (t₁ − t₂)/(1 − t₁t₂) と逆数 −t は、0（t = −1）で割ると 0 と約束する（擬似逆 a/0 = 0、全域算術と同じ）。
    これで ⊕・⊞・⊖・逆数が全部 [−1, 1) の中で閉じる（届かない終わり 1 をどこからも作らない; 連続でないのは −1 で割る一点だけ）。
+   多元数の「割り算」は三つを分ける: `cd_inv`（共役による逆元 z̄/|z|², 0 は 0; z 自身の逆元）、a·b⁺（x b = a を解くのは交代的な八元数まで;
+   セデニオンでは ab = 0 なら (ab)b⁺ = 0 ≠ a）、`cd_solve`（x b = a・b x = a を掛け算の行列のムーア＝ペンローズ擬似逆で: 零因子でも最小ノルムの最小二乗解）。
+   印 `CONVENTION_ZERO`（約束の 0）: 有限値 ÷ 本当の 0、0 ÷ 0 を 0 にしたことを、計算の結果として本当に 0 になったもの（0 ÷ 非零・零因子・打ち消し）と区別し、後へ引き継ぐ。
    有限精度: t は ±1 の近くで丸まる（float32 で n ≳ 10⁷）。補助座標の対 (a, b) = (1 − t, 1 + t)（n = b/a）で持つと、大きな n は小さな a、小さな n は
    小さな b として相対精度のまま持て、積 `pmul`・和 `padd`・べき `ppow` は正の数の掛け算と足し算だけ（引き算なし）。float32 で 10 を 40 回掛けても
    10⁴⁰ を正しく読み戻す（t だけなら 10¹⁰ で 1 に丸まる）。残るのは演算ごとの相対誤差・表せる範囲の外での端へのつぶれ・問題自体の打ち消し・∞ × 0。

@@ -178,11 +178,31 @@ def lift_neg(L):
     xp = _xp(L); return _cat(xp, [-L[..., :-1], L[..., -1:]])
 
 
-def cd_pinv(z):
-    """擬似逆 z⁺ = z̄/|z|²（z ≠ 0; どのケイリー＝ディクソン代数でも z z⁺ = z⁺ z = 1）、z = 0 なら 0（ムーア＝ペンローズ, a/0 = 0）。
-    |z|² は作らず最大成分で割ってから測る。"""
+def cd_inv(z):
+    """共役による逆元 z⁺ = z̄/|z|²（z ≠ 0; どのケイリー＝ディクソン代数でも z z⁺ = z⁺ z = 1 = z 自身の逆元）、z = 0 なら 0（a/0 = 0 の約束）。
+    |z|² は作らず最大成分で割ってから測る。注意: a·b⁺ が「x b = a を解く」と一致するのは交代的な代数（八元数まで）だけ。
+    セデニオンや零因子のある分解型で解くなら cd_solve（掛け算を行列として見たムーア＝ペンローズの擬似逆）。"""
     xp = _xp(z); m = _amax(xp, z); zn = _safe_div(xp, z, m); nn2 = _dot(xp, zn, zn)
     return _safe_div(xp, cd_conj(zn), nn2 * m)
+
+
+def _mulmat(b, side, gammas):
+    """x ↦ b x（side='left'）か x ↦ x b（'right'）の行列（最後の 2 軸, 列が基底の像）。"""
+    import numpy as np
+    xp = _xp(b); A = b.shape[-1]
+    E = xp.eye(A, dtype=b.dtype) if xp.__name__ == 'torch' else np.eye(A, dtype=b.dtype)
+    bb = b[..., None, :] * xp.ones_like(E)                                # (..., A, A): 行 i に b
+    img = cd_prod(bb, E, gammas) if side == 'left' else cd_prod(E, bb, gammas)    # 行 i = b e_i か e_i b
+    return xp.swapaxes(img, -1, -2) if xp.__name__ != 'torch' else img.transpose(-1, -2)
+
+
+def cd_solve(a, b, side='right', gammas=None):
+    """割り算を「解く」: side='right' は x b = a、'left' は b x = a。掛け算を行列として見て、ムーア＝ペンローズの擬似逆で
+    最小ノルムの最小二乗解を出す（零因子や b = 0 でも有限: b = 0 なら 0）。八元数までは a·b⁺（右）・b⁺·a（左）と一致。"""
+    import numpy as np
+    xp = _xp(a); Mx = _mulmat(b, 'right' if side == 'right' else 'left', gammas)
+    P = xp.linalg.pinv(Mx) if xp.__name__ == 'torch' else np.linalg.pinv(Mx)
+    return (P @ a[..., None])[..., 0]
 
 
 def lift_inv(L):
@@ -192,7 +212,8 @@ def lift_inv(L):
 
 
 def lift_div(L1, L2, gammas=None, side='right'):
-    """lift(z₁ z₂⁺)（side='right'）または lift(z₂⁺ z₁)（'left'）。0 で割ると 0。"""
+    """lift(z₁ z₂⁺)（side='right'）または lift(z₂⁺ z₁)（'left'）。0 で割ると 0。
+    z₂⁺ は共役による逆元なので、「x z₂ = z₁ を解く」と一致するのは八元数まで（セデニオンは cd_solve）。"""
     I = lift_inv(L2)
     return lift_mul(L1, I, gammas) if side == 'right' else lift_mul(I, L1, gammas)
 

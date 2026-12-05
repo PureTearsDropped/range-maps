@@ -464,7 +464,7 @@ def test_division_pseudo_inverse():
     assert np.allclose(rm.logn_of_pair(rm.pdiv(rm.pair_of_n(n1), rm.pair_of_n(n2))), np.log(n1 / n2))
     assert np.array_equal(rm.precip(rm.pair_of_n(np.array(0.0))), [2, 0])
     for M in (1, 2, 4, 8, 16):
-        z = R.normal(size=(200, M)) * np.exp(R.normal(size=(200, 1)) * 3); z[0] = 0; zi = rm.cd_pinv(z)
+        z = R.normal(size=(200, M)) * np.exp(R.normal(size=(200, 1)) * 3); z[0] = 0; zi = rm.cd_inv(z)
         assert np.all(zi[0] == 0)
         assert np.allclose(rm.cd_prod(z[1:], zi[1:]), np.eye(M)[0], atol=1e-9) and np.allclose(rm.cd_prod(zi[1:], z[1:]), np.eye(M)[0], atol=1e-9)
         if M in rm.NORMED:
@@ -475,10 +475,39 @@ def test_division_pseudo_inverse():
     S = rm.lift(np.zeros((1, 4))); assert np.allclose(rm.lift_inv(S), S)                       # 0 の逆数は 0（南極のまま）
     assert np.allclose(P.inv(P.proj(np.zeros((1, 4)))), [[0, 0, 0, 0, 1]])
     f = np.float32; zt = np.array([[1e-30, 2e-30, 0, 0]], dtype=f)                              # float32 でも |z|² を作らない
-    assert np.allclose(rm.cd_pinv(zt).astype(np.float64), rm.cd_pinv(zt.astype(np.float64)), rtol=1e-5)
+    assert np.allclose(rm.cd_inv(zt).astype(np.float64), rm.cd_inv(zt.astype(np.float64)), rtol=1e-5)
     N = lambda z: (P.proj(np.asarray(z, dtype=f)), np.zeros(len(z), dtype=int))                # 印つき: 丸めの 0 ↔ 丸めの ∞
     Z = P.mul_k(*N([[0, 1e-30, 0, 0]]), *N([[0, 1e-30, 0, 0]])); I = P.inv_k(*Z)
-    assert I[1][0] == P.ROUNDED_INF and P.inv_k(*I)[1][0] == P.ROUNDED_ZERO and P.inv_k(*N([[0, 0, 0, 0]]))[1][0] == P.NORMAL
+    assert I[1][0] == P.ROUNDED_INF and P.inv_k(*I)[1][0] == P.ROUNDED_ZERO and P.inv_k(*N([[0, 0, 0, 0]]))[1][0] == P.CONVENTION_ZERO
+
+
+def test_solve_and_convention_zero():
+    """割り算を解く（ムーア＝ペンローズ）と、約束の 0 の印。"""
+    from range_maps import proj as P
+    R = np.random.default_rng(21)
+    for M in (4, 8):                                                                         # 八元数までは a·b⁺ が x b = a を解く
+        a, b = R.normal(size=(100, M)), R.normal(size=(100, M))
+        x = rm.cd_solve(a, b); assert np.allclose(rm.cd_prod(x, b), a, atol=1e-9) and np.allclose(x, rm.cd_prod(a, rm.cd_inv(b)), atol=1e-9)
+        y = rm.cd_solve(a, b, 'left'); assert np.allclose(rm.cd_prod(b, y), a, atol=1e-9) and np.allclose(y, rm.cd_prod(rm.cd_inv(b), a), atol=1e-9)
+    E = np.eye(16); a, b = (E[1] + E[10])[None], (E[4] - E[15])[None]                         # セデニオン: ab = 0
+    assert np.abs(rm.cd_prod(rm.cd_prod(a, b), rm.cd_inv(b))).max() < 1e-12                    # (ab)b⁺ = 0 ≠ a
+    c = R.normal(size=(1, 16)); x = rm.cd_solve(c, b)                                          # 零因子 b で x b = c を最小二乗で
+    Rb = rm.hyper._mulmat(b, 'right', None)[0]; assert np.allclose(Rb.T @ (Rb @ x[0] - c[0]), 0, atol=1e-9)
+    assert np.allclose(rm.cd_solve(c, np.zeros((1, 16))), 0)                                     # 0 で割ると 0
+    f = np.float32; N = lambda z: (P.proj(np.asarray(z, dtype=f)), np.zeros(len(z), dtype=int))
+    zero, two, one = N([[0, 0, 0, 0]]), N([[2, 0, 0, 0]]), N([[1, 0, 0, 0]])
+    q, k = P.div_k(*two, *zero); assert k[0] == P.CONVENTION_ZERO and np.allclose(P.unproj(q), 0)   # 有限 ÷ 本当の 0 = 約束の 0
+    q, k = P.div_k(*zero, *zero); assert k[0] == P.CONVENTION_ZERO
+    q, k = P.div_k(*zero, *two); assert k[0] == P.NORMAL and np.allclose(P.unproj(q), 0)          # 0 ÷ 非零 = 本当の 0
+    q, k = P.div_k(*two, *one); assert k[0] == P.NORMAL and np.allclose(P.unproj(q.astype(np.float64)), [[2, 0, 0, 0]])
+    c0 = P.div_k(*two, *zero); assert P.add_k(*c0, *one)[1][0] == P.CONVENTION_ZERO and P.mul_k(*c0, *one)[1][0] == P.CONVENTION_ZERO   # 引き継ぐ
+    Z = P.mul_k(*N([[0, 1e-30, 0, 0]]), *N([[0, 1e-30, 0, 0]])); assert P.div_k(*one, *Z)[1][0] == P.ROUNDED_INF   # 丸めの 0 で割ると丸めの ∞
+    try:
+        import torch
+    except ImportError:
+        return
+    at, bt = torch.randn(5, 8, dtype=torch.float64), torch.randn(5, 8, dtype=torch.float64)
+    assert torch.allclose(rm.cd_solve(at, bt), torch.as_tensor(rm.cd_solve(at.numpy(), bt.numpy())))
 
 
 if __name__ == '__main__':

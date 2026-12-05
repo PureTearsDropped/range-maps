@@ -17,7 +17,7 @@ from .charts import Probability as ProbabilityChart
 from .ops import (t_of_n, n_of_t, oplus, boxplus, ominus, tpow, recip, scale, shift,
                   pair_of_n, pair_of_t, t_of_pair, logn_of_pair, pmul, padd, pdiv, ppow, precip)
 from .hyper import (NORMED, cd_prod, cd_conj, basis_squares, lift, lift_height, unlift, lift_outside,
-                    lift_mul, lift_add, lift_conj, lift_neg, lift_inv, lift_div, cd_pinv, polar_tanh, polar_g, g_of_n, Stereo)
+                    lift_mul, lift_add, lift_conj, lift_neg, lift_inv, lift_div, cd_inv, cd_solve, polar_tanh, polar_g, g_of_n, Stereo)
 from .polar import PolarMap, SplitPolarMap, split_mul
 from .quad import QuadPolarMap
 from .choose import tail_shape, find_valley, suggest
