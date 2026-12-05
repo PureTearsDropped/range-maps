@@ -807,6 +807,23 @@ def test_large_powers():
     assert np.allclose(rm.tpow(np.array([0.3, -0.6]), 3), [((1.3) ** 3 - 0.7 ** 3) / (1.3 ** 3 + 0.7 ** 3), (0.4 ** 3 - 1.6 ** 3) / (0.4 ** 3 + 1.6 ** 3)])
 
 
+
+def test_pair_scaling_and_dtype():
+    """対の和・並列は途中の積でアンダーフローさせない（共通の数で割ってから）・float32 を入れたら float32 のまま返す。"""
+    import math
+    for dt, big in ((np.float32, 1e30), (np.float64, 1e250)):
+        P = rm.pair_of_n(np.array([big], dtype=dt)); Q = rm.pair_of_n(np.array([1 / big], dtype=dt))
+        assert abs(float(rm.logn_of_pair(rm.padd(P, P).astype(np.float64))[0]) - math.log(2 * big)) < 1e-5
+        assert abs(float(rm.logn_of_pair(rm.pparallel(Q, Q).astype(np.float64))[0]) - math.log(0.5 / big)) < 1e-5
+    f = np.float32; R = np.random.default_rng(1)
+    t, u = R.uniform(-1, 0.9, (2, 4, 8)).astype(f); z = R.normal(size=(4, 4)).astype(f); P1, P2 = rm.pair_of_t(t), rm.pair_of_t(u); L = rm.lift(z)
+    outs = [rm.t_of_n(np.abs(t)), rm.oplus(t, u), rm.boxplus(t, u), rm.ominus(t, u), rm.parallel(t, u), rm.tpow(t, 3), rm.pmul(P1, P2), rm.padd(P1, P2),
+            rm.pparallel(P1, P2), rm.ppow(P1, 3), rm.sv_of(z), rm.sv_of(z, 2.0), rm.sv_mul(t, u), rm.sv_mul(t, u, table=rm.signed_table(4)), rm.sv_add(t, u),
+            rm.sv_size(t), *rm.sv_factor(t), *rm.sv_factor(t, log=True), rm.sv_unfactor(rm.sv_factor(t)), rm.sv_unfactor(rm.sv_factor(t, log=True)),
+            L, rm.unlift(L), rm.lift_mul(L, L), rm.lift_add(L, L), rm.lift_pow(L, 2.5), rm.RealLine(c=0, s=1).pair(z[:, 0]), rm.Probability().pair(np.abs(t[:, 0]) / 2)]
+    assert all(np.asarray(o).dtype == f for o in outs), [np.asarray(o).dtype for o in outs]
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

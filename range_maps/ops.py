@@ -147,7 +147,11 @@ def pmul(P1, P2):
 
 
 def padd(P1, P2):
-    xp = _xp(P1); return _ratio(xp, P1[..., 0] * P2[..., 0], P1[..., 0] * P2[..., 1] + P2[..., 0] * P1[..., 1])
+    """n₁ + n₂ = (a₁a₂, a₁b₂ + a₂b₁) を割り直す。a₁a₂ を作る前に s = max(a₁, a₂) で割る（対は共通の数で割っても値が同じ;
+    両方が終わりに近いと a₁a₂ がアンダーフローするが、結果の a ≈ a₁a₂/(a₁ + a₂) は表せるので途中で落とさない）。"""
+    xp = _xp(P1); a1, b1, a2, b2 = P1[..., 0], P1[..., 1], P2[..., 0], P2[..., 1]
+    s = xp.maximum(a1, a2); ok = s > 0; ss = xp.where(ok, s, xp.ones_like(s)); r1, r2 = a1 / ss, a2 / ss
+    return _ratio(xp, xp.where(ok, a1 * r2, a1 * a2), xp.where(ok, r1 * b2 + r2 * b1, a1 * b2 + a2 * b1))
 
 
 def ppow(P, k):
@@ -160,7 +164,8 @@ def ppow(P, k):
 def pparallel(P1, P2):
     """並列の和 n₁n₂/(n₁ + n₂) を対で: (b₁a₂ + b₂a₁, b₁b₂) を割り直す（正の数の積と和だけ; 0 は吸い込む）。"""
     xp = _xp(P1); a1, b1, a2, b2 = P1[..., 0], P1[..., 1], P2[..., 0], P2[..., 1]
-    return _ratio(xp, b1 * a2 + b2 * a1, b1 * b2)
+    s = xp.maximum(b1, b2); ok = s > 0; ss = xp.where(ok, s, xp.ones_like(s)); r1, r2 = b1 / ss, b2 / ss   # b₁b₂ を作る前に max(b₁, b₂) で割る（padd の双対）
+    return _ratio(xp, xp.where(ok, r1 * a2 + r2 * a1, b1 * a2 + b2 * a1), xp.where(ok, b1 * r2, b1 * b2))
 
 
 def precip(P):

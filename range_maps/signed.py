@@ -165,7 +165,8 @@ def sv_factor(x, log=False):
         return xp.where(~p0, xp.inf * one, xp.where(W > 0, L, -xp.inf * one)), d
     den = W + am                                                                      # 総量 N = W/amin の対 (2/(N+1), 2N/(N+1)) = (2amin, 2W)/(W + amin)
     P = _cat(xp, [(2 * am / xp.where(den > 0, den, xp.ones_like(den)))[..., None], (2 * W / xp.where(den > 0, den, xp.ones_like(den)))[..., None]])
-    P = xp.where((den > 0)[..., None], P, _like(np.array([2.0, 0.0]), P) * xp.ones_like(P))
+    start = _cat(xp, [2 * xp.ones_like(P[..., :1]), xp.zeros_like(P[..., 1:])])       # 全部偽 = 始まり (2, 0)（入力と同じ型のまま）
+    P = xp.where((den > 0)[..., None], P, start)
     return _cat(xp, [_floor_tiny(P[..., :1]), P[..., 1:]]), d
 
 
@@ -194,7 +195,7 @@ def sv_unfactor(f):
         return _below(xp.where(pos, xp.tanh(0.5 * u), -xp.ones_like(d)))
     P, d = f; a, b = _floor_tiny(P[..., :1]), P[..., 1:]
     num, den = d * b - a, d * b + a
-    return _below(_safe_div(xp, num, den) + (den == 0) * -1.0)
+    return _below(xp.where(den == 0, -xp.ones_like(den), _safe_div(xp, num, den)))        # 0·∞ の約束で始まり（型は入力のまま）
 
 
 def table_signed(c):
