@@ -106,6 +106,18 @@ def conj(P):
     xp = _xp(P); return _cat(xp, [cd_conj(P[..., :-1]), P[..., -1:]])
 
 
+def inv(P):
+    """z⁺ = z̄/|z|² を射影座標で (w̄ s, |w|²)（割り算なし）。0（w = 0）は擬似逆で 0 = (0, 1)、∞（s = 0）の逆数は 0。"""
+    xp = _xp(P); w, s = _split(P)
+    m = _amax(xp, w); wn = _safe_div(xp, w, m)                               # |w|² のアンダーフローを避ける: (w̄/m · s, |w/m|² · m)
+    return normalize(_cat(xp, [cd_conj(wn) * s, _dot(xp, wn, wn) * m]))
+
+
+def div(P1, P2, gammas=None, side='right'):
+    """z₁ z₂⁺（'right'）か z₂⁺ z₁（'left'）。0 で割ると 0。"""
+    return mul(P1, inv(P2), gammas) if side == 'right' else mul(inv(P2), P1, gammas)
+
+
 # ---------------------------------------------------------------- 指数つき: z = (w/s)·2^E
 def _pow2(xp, e, like):
     return xp.ldexp(xp.ones_like(like), e) if xp.__name__ == 'torch' else __import__('numpy').ldexp(xp.ones_like(like), e)
@@ -249,6 +261,17 @@ def mul_k(P1, k1, P2, k2, gammas=None, rng=None):
     P = _where(xp, (k == UNKNOWN)[..., None], one_x, P)
     P = _where(xp, (z1 | z2)[..., None], _cat(xp, [xp.zeros_like(w), xp.ones_like(s)]), P)
     return P, k
+
+
+def inv_k(P, k):
+    """印つきの逆数: 本当の 0 → 0、丸めの 0 → 丸めの ∞、丸めの ∞ → 丸めの 0（向きは共役）、不明は不明のまま。"""
+    xp = _xp(P); tiny = _tiny(xp, P); w, s = _split(P)
+    I = inv(P); d = _dir(xp, cd_conj(w))
+    k2 = xp.where(k == ROUNDED_ZERO, _K(xp, k, ROUNDED_INF), xp.where(k == ROUNDED_INF, _K(xp, k, ROUNDED_ZERO), k))
+    k2 = xp.where(((s == 0)[..., 0]) & (k == NORMAL), _K(xp, k, ROUNDED_ZERO), k2)   # ちょうど ∞ の入力は丸めの ∞ とみなす
+    I = _where(xp, (k2 == ROUNDED_INF)[..., None], _pack(xp, d, xp.full_like(s, tiny)), I)
+    I = _where(xp, (k2 == ROUNDED_ZERO)[..., None], _pack(xp, d * tiny, xp.ones_like(s)), I)
+    return I, k2
 
 
 def add_k(P1, k1, P2, k2, rng=None):

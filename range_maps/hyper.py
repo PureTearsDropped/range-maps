@@ -178,9 +178,23 @@ def lift_neg(L):
     xp = _xp(L); return _cat(xp, [-L[..., :-1], L[..., -1:]])
 
 
+def cd_pinv(z):
+    """擬似逆 z⁺ = z̄/|z|²（z ≠ 0; どのケイリー＝ディクソン代数でも z z⁺ = z⁺ z = 1）、z = 0 なら 0（ムーア＝ペンローズ, a/0 = 0）。
+    |z|² は作らず最大成分で割ってから測る。"""
+    xp = _xp(z); m = _amax(xp, z); zn = _safe_div(xp, z, m); nn2 = _dot(xp, zn, zn)
+    return _safe_div(xp, cd_conj(zn), nn2 * m)
+
+
 def lift_inv(L):
-    """lift(z⁻¹) = (ā, −h)（z⁻¹ = z̄/|z|²: 1, 2, 4, 8 次元の普通の型で積の逆元）。始まり（0）は終わり（∞）へ移るので 0 では使わない。"""
-    xp = _xp(L); return _cat(xp, [cd_conj(L[..., :-1]), -L[..., -1:]])
+    """lift(z⁺) = (ā, −h)。0（南極）の逆数は擬似逆で 0（南極のまま; 届かない北極を作らない）。"""
+    xp = _xp(L); south = (L[..., -1:] == -1)
+    return _where(xp, south, L, _cat(xp, [cd_conj(L[..., :-1]), -L[..., -1:]]))
+
+
+def lift_div(L1, L2, gammas=None, side='right'):
+    """lift(z₁ z₂⁺)（side='right'）または lift(z₂⁺ z₁)（'left'）。0 で割ると 0。"""
+    I = lift_inv(L2)
+    return lift_mul(L1, I, gammas) if side == 'right' else lift_mul(I, L1, gammas)
 
 
 # ---------------------------------------------------------------- 向きのほかの持ち方

@@ -74,10 +74,12 @@ a map on x into the chart; translations never move the ends.
 | n₁ + n₂ | `boxplus`: (1 + t₁ + t₂ − 3t₁t₂)/(3 − t₁ − t₂ − t₁t₂) | identity −1; denominator = (1−t₁)(1−t₂) + 2(1 − t₁t₂) > 0 |
 | n^k, k = 1, 2, … | `tpow`: ((1+t)^k − (1−t)^k)/((1+t)^k + (1−t)^k) | positive integer k keeps it smooth at t = −1 |
 | c·n, n + c | `scale(t, c)`, `shift(t, c)` | c > 0 / c ≥ 0 |
-| 1/n | `recip`: −t | swaps start and end, so it leaves [−1, 1) |
+| 1/n | `recip`: −t, but −1 stays −1 | pseudo-inverse (a/0 = 0, Moore–Penrose): never produces the end 1 |
+| n₁/n₂ | `ominus`: (t₁ − t₂)/(1 − t₁t₂), but t₂ = −1 gives −1 | same convention |
 
-All but `recip` are rational functions that stay in [−1, 1) and are infinitely differentiable
-there. Why this map: requiring t(1/n) = −t(n) and n₁n₂ ↦ t₁ ⊕ t₂ leaves
+With the pseudo-inverse convention, ⊕, ⊞, ⊖ and the reciprocal all stay in [−1, 1); they are
+rational and infinitely differentiable except that dividing by exactly the start (t = −1) jumps
+(nearby the quotient is close to 1, at −1 it is −1). Why this map: requiring t(1/n) = −t(n) and n₁n₂ ↦ t₁ ⊕ t₂ leaves
 t = (n^k − 1)/(n^k + 1); smoothness at n = 0 needs a positive integer k, and k = 1 is the simplest.
 Only subtraction is missing: with + and × of non-negative numbers every function is increasing in
 each input.
@@ -157,7 +159,8 @@ Operations that stay on the sphere, without leaving the lifted coordinates:
 | `lift_mul` (general) | D = (1−h₁)(1−h₂), p = a₁a₂: (2Dp, \|p\|² − D²)/(\|p\|² + D²) | lift(z₁z₂) | any A, split forms too; zero divisors (p = 0) land on the start |
 | `lift_add` | d = ⟨a₁, a₂⟩, Q = 3 − h₁ − h₂ − h₁h₂ + 2d: h = (1 + h₁ + h₂ − 3h₁h₂ + 2d)/Q, a = 2((1−h₂)a₁ + (1−h₁)a₂)/Q | lift(z₁ + z₂) | any A |
 | `lift_conj`, `lift_neg` | (ā, h), (−a, h) | lift(z̄), lift(−z) | any A |
-| `lift_inv` | (ā, −h) | lift(z⁻¹) | A = 1, 2, 4, 8; swaps start and end |
+| `lift_inv` | (ā, −h), the south pole stays | lift(z⁺) | pseudo-inverse: 0⁺ = 0 |
+| `lift_div` | lift_mul(L₁, lift_inv(L₂)) (or the left side) | lift(z₁z₂⁺) | any A |
 
 Where |z₁z₂| = |z₁||z₂| (real, complex, quaternion, octonion — Hurwitz), the height of `lift_mul`
 is exactly ⊕ from section 3 and the direction is multiplied in order (and, for octonions, in the
@@ -197,6 +200,7 @@ two steps — by its largest component (value unchanged, no overflow), then by �
 | z₁z₂ (`proj.mul`) | (w₁w₂, s₁s₂) — Cayley–Dickson product; order, bracketing and zero divisors untouched (the denominator is real) |
 | −z, z̄ | (−w, s), (w̄, s) |
 | 0, 1, ∞ | (0, 1), (1, 1), (w, 0) |
+| z⁺ (`proj.inv`), z₁z₂⁺ (`proj.div`) | (w̄s, \|w\|²) — division-free; 0⁺ = 0 (pseudo-inverse) |
 
 The max-rescaling is not differentiable where the largest component switches, but every reading
 (Lift, w/s) is homogeneous of degree 0 in (w, s), so the derivative along the rescaling direction
@@ -231,7 +235,7 @@ the exponent matters where the size itself is needed (`logsize_e`, unproj).
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 23 checks (incl. float32 range, projective form, ∞ × 0, zero kinds)
+python tests/test_range_maps.py   # 24 checks (incl. float32 range, projective form, ∞ × 0, zero kinds)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -264,7 +268,8 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
 2. **座標**（n → 読む区間）: 既定は `Tanh` の t。ほかに確率・半角・ケーリー（単位円）・arctan・ネイピア (1, e)。どれも x = log n の別の座標で、
    `convert` で相互に写せる（基準 → 基準・端 → 端・合成を保つ同型）。座標の中で n の掛け算が閉じるのは tanh・確率・半角・ケーリー。
 3. **t の上の演算** `ops`: 掛け算 ⊕ = (t₁ + t₂)/(1 + t₁t₂)、足し算 ⊞ = (1 + t₁ + t₂ − 3t₁t₂)/(3 − t₁ − t₂ − t₁t₂)、べき（正の整数）、
-   定数倍・定数足し。逆数 −t だけは始まりと終わりを入れ替えるので [−1, 1) の外に出る。
+   定数倍・定数足し。割り算 ⊖ = (t₁ − t₂)/(1 − t₁t₂) と逆数 −t は、0（t = −1）で割ると 0 と約束する（擬似逆 a/0 = 0、全域算術と同じ）。
+   これで ⊕・⊞・⊖・逆数が全部 [−1, 1) の中で閉じる（届かない終わり 1 をどこからも作らない; 連続でないのは −1 で割る一点だけ）。
    有限精度: t は ±1 の近くで丸まる（float32 で n ≳ 10⁷）。補助座標の対 (a, b) = (1 − t, 1 + t)（n = b/a）で持つと、大きな n は小さな a、小さな n は
    小さな b として相対精度のまま持て、積 `pmul`・和 `padd`・べき `ppow` は正の数の掛け算と足し算だけ（引き算なし）。float32 で 10 を 40 回掛けても
    10⁴⁰ を正しく読み戻す（t だけなら 10¹⁰ で 1 に丸まる）。残るのは演算ごとの相対誤差・表せる範囲の外での端へのつぶれ・問題自体の打ち消し・∞ × 0。

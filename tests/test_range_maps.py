@@ -453,6 +453,34 @@ def test_zero_kinds():
     assert np.allclose(rm.lift_add(N_, one4), N_) and np.allclose(rm.lift_mul(N_, rm.lift(np.array([[2.0, 0, 0, 0]]))), N_)
     assert np.allclose(rm.lift_add(N_, N_), N_) and np.allclose(P.unproj(P.proj_of_lift(N_)), 0)
 
+def test_division_pseudo_inverse():
+    """割り算: 0 で割ると 0（擬似逆, a/0 = 0）。これで ⊕・⊞・⊖・逆数が [−1, 1) の中で閉じる。"""
+    from range_maps import proj as P
+    R = np.random.default_rng(13)
+    n1, n2 = np.exp(R.normal(0, 4, 500)), np.exp(R.normal(0, 4, 500))
+    assert np.allclose(rm.ominus(rm.t_of_n(n1), rm.t_of_n(n2)), rm.t_of_n(n1 / n2), atol=1e-12)
+    assert rm.ominus(0.3, -1.0) == -1 and rm.ominus(-1.0, -1.0) == -1 and rm.recip(-1.0) == -1 and rm.recip(0.4) == -0.4
+    g = np.linspace(-1, 1 - 1e-3, 101); A, B = np.meshgrid(g, g); v = rm.ominus(A, B); assert np.all((v >= -1) & (v < 1))
+    assert np.allclose(rm.logn_of_pair(rm.pdiv(rm.pair_of_n(n1), rm.pair_of_n(n2))), np.log(n1 / n2))
+    assert np.array_equal(rm.precip(rm.pair_of_n(np.array(0.0))), [2, 0])
+    for M in (1, 2, 4, 8, 16):
+        z = R.normal(size=(200, M)) * np.exp(R.normal(size=(200, 1)) * 3); z[0] = 0; zi = rm.cd_pinv(z)
+        assert np.all(zi[0] == 0)
+        assert np.allclose(rm.cd_prod(z[1:], zi[1:]), np.eye(M)[0], atol=1e-9) and np.allclose(rm.cd_prod(zi[1:], z[1:]), np.eye(M)[0], atol=1e-9)
+        if M in rm.NORMED:
+            z2 = R.normal(size=(200, M)) * 2
+            assert np.allclose(rm.lift_div(rm.lift(z2), rm.lift(z)), rm.lift(rm.cd_prod(z2, zi)), atol=1e-12)
+            assert np.allclose(rm.lift_div(rm.lift(z2), rm.lift(z), side='left'), rm.lift(rm.cd_prod(zi, z2)), atol=1e-12)
+            assert np.allclose(P.unproj(P.div(P.proj(z2), P.proj(z))), rm.cd_prod(z2, zi), atol=1e-9)
+    S = rm.lift(np.zeros((1, 4))); assert np.allclose(rm.lift_inv(S), S)                       # 0 の逆数は 0（南極のまま）
+    assert np.allclose(P.inv(P.proj(np.zeros((1, 4)))), [[0, 0, 0, 0, 1]])
+    f = np.float32; zt = np.array([[1e-30, 2e-30, 0, 0]], dtype=f)                              # float32 でも |z|² を作らない
+    assert np.allclose(rm.cd_pinv(zt).astype(np.float64), rm.cd_pinv(zt.astype(np.float64)), rtol=1e-5)
+    N = lambda z: (P.proj(np.asarray(z, dtype=f)), np.zeros(len(z), dtype=int))                # 印つき: 丸めの 0 ↔ 丸めの ∞
+    Z = P.mul_k(*N([[0, 1e-30, 0, 0]]), *N([[0, 1e-30, 0, 0]])); I = P.inv_k(*Z)
+    assert I[1][0] == P.ROUNDED_INF and P.inv_k(*I)[1][0] == P.ROUNDED_ZERO and P.inv_k(*N([[0, 0, 0, 0]]))[1][0] == P.NORMAL
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:
