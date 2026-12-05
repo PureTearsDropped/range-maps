@@ -303,6 +303,16 @@ origin; `sv_of(z, beta)` uses softplus(βz)/β and softplus(−βz)/β instead �
 z, so `sv_value` returns z and the map is infinitely differentiable, at the price of a cancelled amount
 log 2/β on both sides at the origin.
 
+Negative coefficients. `table_signed(c)` turns real structure constants of any sign (matrices, Lie
+algebras, any real algebra) into a non-negative table on twice as many components: a coefficient c of
+(σe_a)(τe_b) goes as |c| to e_g on the side of sign στ·sign(c). No subtraction appears, and `sv_value`
+returns the original product — cancellation happens only when mapping back. The price is the gain
+s(a, b) = Σ_g |c|: unless every s is 1 (as for Cayley–Dickson algebras, groups and loops) the total is no
+longer multiplicative and the size depends on the directions; `sv_mul_f` carries that factor and keeps
+the direction a distribution. Two kinds of zero separate: a structural zero (s = 0, e.g. E₁₁E₂₂ in 2×2
+matrices) is all-false inside the box too, while a cancelling zero (v × v in so(3), sedenion zero
+divisors) keeps non-false components in the box. `table_laws` reports the gain range and structural zeros.
+
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
 
 - `PolarMap(row, chart)` maps z = r·e^{iθ} to chart(row(r))·e^{iθ}: the magnitude is mapped, the
@@ -423,6 +433,10 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    まま掛ければ、大きな n を作らず終わりに丸まらない。一般の構造定数は m³ 個、整数の表（ラテン方陣・群・ループ）は m² 個で積も m² 項を集めて足すだけ。
    `sv_of(z)` は max(z, 0) で分けるので原点で滑らかでない。`sv_of(z, beta)` は softplus(βz)/β と softplus(−βz)/β で分け、差がちょうど z なので値を保ち何回でも微分できる
    （代わりに原点で両側に log 2/β の打ち消される分が残る）。
+   負の係数: `table_signed(c)` は符号まちまちの実数の構造定数（行列・リー代数・任意の実代数）を、成分を 2 倍にした負でない表にする（(σe_a)(τe_b) の係数 c は
+   符号 στ·sign(c) の側の e_g へ |c|）。引き算は出ず、`sv_value` に写すと元の積（打ち消しは写すときに初めて起きる）。払うのは増幅 s(a, b) = Σ_g |c|（掛けたとき総量が何倍になるかが
+   向きの組で変わる）: 全部 1（ケイリー＝ディクソン・群・ループ）でないと総量は掛け算でなく、大きさが向きに依存する（`sv_mul_f` はその倍率も扱い、向きは配分のまま）。
+   0 は 2 種類に分かれる: 構造の 0（s = 0, 行列の E₁₁E₂₂）は箱の中でも全部偽、打ち消しの 0（so(3) の v × v・セデニオンの零因子）は箱に成分が残る。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。

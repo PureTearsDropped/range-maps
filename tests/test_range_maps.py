@@ -677,6 +677,31 @@ def test_signed_precision_and_smooth():
     ut = torch.tensor(u, requires_grad=True); rm.sv_mul(ut, torch.tensor(v)).sum().backward(); assert torch.isfinite(ut.grad).all()
 
 
+
+def test_signed_any_real_algebra():
+    """符号まちまちの実代数（乱数・2×2 行列・so(3)）を負でない表に入れる: 写すと元の積・増幅・構造の 0 と打ち消しの 0・分けた形。"""
+    R = np.random.default_rng(7)
+    E = np.zeros((4, 4, 4))
+    for i in range(2):
+        for j in range(2):
+            for k in range(2):
+                E[2 * i + j, 2 * j + k, 2 * i + k] = 1
+    L = np.zeros((3, 3, 3))
+    for a, b, g in [(0, 1, 2), (1, 2, 0), (2, 0, 1)]:
+        L[a, b, g], L[b, a, g] = 1, -1
+    for c in (R.normal(size=(4, 4, 4)), E, L):
+        m = c.shape[0]; C = rm.table_signed(c); z1, z2 = R.normal(size=(2, 20, m))
+        x, y = rm.sv_of(z1), rm.sv_of(z2); xy = rm.sv_mul(x, y, table=C)
+        assert np.all((xy >= -1) & (xy < 1)) and np.allclose(rm.sv_value(xy), np.einsum('abg,na,nb->ng', c, z1, z2))
+        assert np.allclose(rm.sv_unfactor(rm.sv_mul_f(rm.sv_factor(x), rm.sv_factor(y), table=C)), xy)   # 分けた形も増幅ごと一致
+    lw = rm.table_laws(rm.table_signed(E)); assert lw['構造の 0'] and lw['増幅の範囲'] == (0.0, 1.0) and not lw['配分']
+    assert rm.table_laws(rm.signed_table(8))['増幅の範囲'] == (1.0, 1.0)
+    e11, e22 = np.array([1.0, 0, 0, 0]), np.array([0, 0, 0, 1.0])
+    assert np.all(rm.sv_mul(rm.sv_of(e11), rm.sv_of(e22), table=rm.table_signed(E)) == -1)          # 構造の 0: 箱の中でも全部偽
+    v = rm.sv_of(np.array([1.0, 2, 3])); vv = rm.sv_mul(v, v, table=rm.table_signed(L))
+    assert (vv > -1).sum() == 6 and np.allclose(rm.sv_value(vv), 0)                                   # 打ち消しの 0: 箱には残る
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

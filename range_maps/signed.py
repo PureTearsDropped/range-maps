@@ -26,6 +26,8 @@
   頂点でない配分の C は確率的な積で、掛けるたびに向きが混ざる。法則は C の条件として読める（table_laws）。
 
   分けた形（sv_factor・sv_mul_f・sv_unfactor）: 大きさは補助座標の対、向きは配分のまま掛けるので、深い鎖でも途中で n を作らず極に丸まらない。
+  負の係数（打ち消し）のある代数: table_signed は任意の実数の構造定数を、成分を 2 倍にした負でない表にする（写すと元の積）。
+  そのとき増幅 s(a, b) = Σ_g |c| が組ごとに違い、大きさが向きに依存する（sv_mul_f はその倍率も扱う）。
   構造定数の数: 一般の C は m³ 個。整数の表（ラテン方陣など）なら m² 個で、積も各 g に集まる項を足すだけ（O(m²)）。
 
   有限精度: 箱の中の値どうしの一回の積は n で float の範囲に収まる（float64 で n ≤ 2·10¹⁶ の積）。結果が 1 に丸まるのは
@@ -147,10 +149,13 @@ def sv_factor(x):
 
 
 def sv_mul_f(f1, f2, gammas=None, table=None):
-    """分けた形のままの積: (P₁, d₁)·(P₂, d₂) = (pmul(P₁, P₂), Σ C d₁ d₂)。大きさと向きは積でちょうど分かれるので（配分の表なら）、
+    """分けた形のままの積: (P₁, d₁)·(P₂, d₂) = (P₁ ⊗ P₂ ⊗ k, r/k)、r = Σ C d₁ d₂, 倍率 k = Σ_g r_g（増幅 s(a, b) を向きで平均したもの）。
+    配分の表なら k = 1 で、大きさと向きはちょうど分かれる。増幅のある表（table_signed の行列・リー代数など）では、大きさは向きに
+    依存して k 倍になり、向きは割り直して配分のまま（t で [−1, 0]）。k = 0（構造の 0）は大きさ 0・向き全部 0。
     大きな n を作らず、深い鎖でも大きさは対で相対精度のまま・向きは和 1 のまま（極に丸まらない）。"""
-    from .ops import pmul
-    return pmul(f1[0], f2[0]), _bilinear(f1[1], f2[1], table, gammas)
+    from .ops import pmul, pair_of_n
+    r = _bilinear(f1[1], f2[1], table, gammas); k = r.sum(-1)
+    return pmul(pmul(f1[0], f2[0]), pair_of_n(k)), _safe_div(_xp(r), r, k[..., None])
 
 
 def sv_unfactor(f):
@@ -160,8 +165,24 @@ def sv_unfactor(f):
     return _safe_div(_xp(d), num, den) + (den == 0) * -1.0
 
 
+def table_signed(c):
+    """実数の構造定数 c[a, b, g]（符号は任意: 行列・リー代数・乱数の代数など, m 成分）→ 負でない表 (2m, 2m, 2m)。
+    各基底を +e と −e に分け、(σe_a)(τe_b) の係数 c は符号 στ·sign(c) の側の e_g へ |c| を送る。引き算はどこにも出ず、
+    sv_value（n₊ − n₋）に写すと元の積に一致する（打ち消しは写すときに初めて起きる）。
+    増幅 s(a, b) = Σ_g |c[a, b, g]| が全部 1 でないと総量は掛け算にならない（ケイリー＝ディクソン・群は全部 1）。
+    s = 0（表に項がない = 構造の 0, 例: 行列の E₁₁E₂₂）は箱の中でも全部偽になる; 打ち消しの 0（例: 外積の v × v）は箱の中に成分が残る。"""
+    c = np.asarray(c, dtype=float); m = c.shape[0]; C = np.zeros((2 * m, 2 * m, 2 * m))
+    a, b, g = np.nonzero(c); v = c[a, b, g]
+    for sa in (0, 1):
+        for sb in (0, 1):
+            neg = ((sa ^ sb) ^ (v < 0).astype(int))
+            np.add.at(C, (a + sa * m, b + sb * m, g + neg * m), np.abs(v))
+    return C
+
+
 def table_laws(table, tol=1e-9):
-    """表（整数 (m, m) か構造定数 (m, m, m)）の性質: 負でない・配分（Σ_g C = 1 = 総量が掛け算）・ラテン方陣（頂点どうしの積が頂点で、
+    """表（整数 (m, m) か構造定数 (m, m, m)）の性質: 負でない・配分（Σ_g C = 1 = 総量が掛け算）・増幅 s(a, b) = Σ_g C の範囲・
+    構造の 0（s = 0 の組がある = 箱の中にも零因子）・ラテン方陣（頂点どうしの積が頂点で、
     左右どちらから掛けても並べ替え = 準群; 向きがぼやけない）・交換・結合・単位元の番号（なければ None）。"""
     C = np.asarray(table_tensor(table) if np.ndim(table) == 2 else table, dtype=float); m = C.shape[0]
     vertex = np.all((np.abs(C) < tol) | (np.abs(C - 1) < tol))
@@ -172,7 +193,8 @@ def table_laws(table, tol=1e-9):
     for e in range(m):
         if np.allclose(C[e], eye, atol=tol) and np.allclose(C[:, e], eye, atol=tol):
             unit = e; break
-    return {'負でない': bool(np.all(C >= -tol)), '配分': bool(np.allclose(rows, 1, atol=tol)), 'ラテン方陣': latin,
+    return {'負でない': bool(np.all(C >= -tol)), '配分': bool(np.allclose(rows, 1, atol=tol)),
+            '増幅の範囲': (float(rows.min()), float(rows.max())), '構造の 0': bool(np.any(rows < tol)), 'ラテン方陣': latin,
             '交換': bool(np.allclose(C, C.transpose(1, 0, 2), atol=tol)), '結合': bool(np.allclose(left, right, atol=tol)), '単位元': unit}
 
 
