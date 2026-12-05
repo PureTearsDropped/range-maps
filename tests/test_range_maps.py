@@ -649,6 +649,34 @@ def test_general_tables():
     assert torch.isfinite(W.grad).all() and torch.allclose(rm.sv_size(out), torch.as_tensor(rm.oplus(rm.sv_size(x), rm.sv_size(y))))
 
 
+
+def test_signed_precision_and_smooth():
+    """分けた形の積は極に丸まらない・整数の表の O(m²) の道が構造定数と一致・sv_of(beta) は値を保ち滑らか。"""
+    R = np.random.default_rng(6); A = 8
+    x0 = R.uniform(-1, 0.2, (4, 2 * A)); x0[:, 3] = 0.999999                                    # 大きさが大きい（n ≈ 2·10⁶）
+    x, f = x0, rm.sv_factor(x0); logN = np.log(rm.n_of_t(x0).sum(-1))
+    with np.errstate(divide='ignore', invalid='ignore'):                                      # t の道は途中で 1 に丸まり、その先は 1/0
+        for _ in range(9):
+            x = rm.sv_mul(x, x0); f = rm.sv_mul_f(f, rm.sv_factor(x0))
+    assert not np.all((x >= -1) & (x < 1))                                                   # t のままだと 1 に丸まり、その先は NaN
+    a, b = f[0][..., 0], f[0][..., 1]; assert np.allclose(np.log(b / a), 10 * logN, rtol=1e-12)  # 対なら総量 ≈ 10⁶³ を相対精度で
+    assert np.allclose(f[1].sum(-1), 1) and np.all(f[1] >= 0)
+    y = rm.sv_unfactor(rm.sv_mul_f(rm.sv_factor(x0[:, :]), rm.sv_factor(x0)))
+    assert np.allclose(y, rm.sv_mul(x0, x0))
+    u, v = R.uniform(-1, 0.6, (2, 5, 2 * A))
+    assert np.allclose(rm.sv_mul(u, v), rm.sv_mul(u, v, table=rm.table_tensor(rm.signed_table(A))))
+    z = R.normal(size=(6, A))
+    for beta in (1.0, 10.0):
+        assert np.allclose(rm.sv_value(rm.sv_of(z, beta)), z)
+    try:
+        import torch
+    except ImportError:
+        return
+    zt = torch.zeros(1, A, dtype=torch.float64, requires_grad=True)                            # 原点で勾配が決まる（max なら片側だけ）
+    rm.sv_value(rm.sv_of(zt, 5.0)).sum().backward(); assert torch.allclose(zt.grad, torch.ones_like(zt.grad))
+    ut = torch.tensor(u, requires_grad=True); rm.sv_mul(ut, torch.tensor(v)).sum().backward(); assert torch.isfinite(ut.grad).all()
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

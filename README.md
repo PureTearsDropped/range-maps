@@ -293,6 +293,16 @@ directions. `sv_mul(x, y, table=...)` takes an integer table, a structure-consta
 learnable torch tensor; `table_laws` reports non-negativity, the distribution condition, Latin
 square, commutativity, associativity and the unit.
 
+Precision and cost. Because size and direction separate exactly under a distributing table, a chain
+of products can stay in factored form (`sv_factor`, `sv_mul_f`, `sv_unfactor`): the size as the pair
+(1 − t, 1 + t) multiplied with `pmul` at full relative precision, the direction as a distribution
+that sums to 1, so no large n is formed and nothing rounds to the end. A general structure-constant
+tensor has m³ entries; an integer table (a Latin square, any group or loop) needs m² and its product
+is a gather-and-sum of m² terms. `sv_of(z)` splits signs with max(z, 0), which is not smooth at the
+origin; `sv_of(z, beta)` uses softplus(βz)/β and softplus(−βz)/β instead — their difference is exactly
+z, so `sv_value` returns z and the map is infinitely differentiable, at the price of a cancelled amount
+log 2/β on both sides at the origin.
+
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
 
 - `PolarMap(row, chart)` maps z = r·e^{iθ} to chart(row(r))·e^{iθ}: the magnitude is mapped, the
@@ -409,6 +419,10 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    積の決まり自体も一般化できる: n の上の双線形な積 Σ C[a, b, g] n_a n_b は C ≥ 0 なら箱から出ず、各 (a, b) で Σ_g C = 1 なら総量がちょうど掛け算（成分は何個でもよい）。
    C が 0/1 のラテン方陣（準群）なら頂点（0 が一つ・残り −1 = 基底）どうしの積が頂点で向きがぼやけない。ケイリー＝ディクソン代数はその特別な場合で、任意の群・ループも
    `table_of` で入る。頂点でない配分は確率的な積で向きを混ぜる。`sv_mul(x, y, table=...)` は整数の表・構造定数・学習する torch の重みを受け、`table_laws` が法則を調べる。
+   精度と費用: 配分の表なら大きさと向きは積でちょうど分かれるので、分けた形（`sv_factor`・`sv_mul_f`・`sv_unfactor`: 大きさは補助座標の対を `pmul` で、向きは和 1 の配分）の
+   まま掛ければ、大きな n を作らず終わりに丸まらない。一般の構造定数は m³ 個、整数の表（ラテン方陣・群・ループ）は m² 個で積も m² 項を集めて足すだけ。
+   `sv_of(z)` は max(z, 0) で分けるので原点で滑らかでない。`sv_of(z, beta)` は softplus(βz)/β と softplus(−βz)/β で分け、差がちょうど z なので値を保ち何回でも微分できる
+   （代わりに原点で両側に log 2/β の打ち消される分が残る）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。

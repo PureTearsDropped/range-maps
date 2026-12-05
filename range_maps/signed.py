@@ -25,6 +25,9 @@
   ケイリー＝ディクソン代数はその特別な場合（符号を成分に入れると Q₈・八元数のループ 16・セデニオンのループ 32）で、任意の群・ループも table_of で入る。
   頂点でない配分の C は確率的な積で、掛けるたびに向きが混ざる。法則は C の条件として読める（table_laws）。
 
+  分けた形（sv_factor・sv_mul_f・sv_unfactor）: 大きさは補助座標の対、向きは配分のまま掛けるので、深い鎖でも途中で n を作らず極に丸まらない。
+  構造定数の数: 一般の C は m³ 個。整数の表（ラテン方陣など）なら m² 個で、積も各 g に集まる項を足すだけ（O(m²)）。
+
   有限精度: 箱の中の値どうしの一回の積は n で float の範囲に収まる（float64 で n ≤ 2·10¹⁶ の積）。結果が 1 に丸まるのは
   ops の ⊕ と同じ（float64 で n ≳ 10¹⁵）。numpy と torch のどちらでも動く。
 """
@@ -51,10 +54,23 @@ def signed_table(A, gammas=None):
     return _TABLES[key]
 
 
-def sv_of(z):
-    """多元数 z（最後の軸が A 成分）→ 符号つき真偽値ベクトル（2A 成分）: 正の部分は +e_k、負の部分は −e_k に置き、反対側は偽 −1。"""
-    xp = _xp(z); zero = xp.zeros_like(z)
-    return t_of_n(_cat(xp, [xp.where(z > 0, z, zero), xp.where(z < 0, -z, zero)]))
+def _softplus(xp, x):
+    if xp.__name__ == 'torch':
+        import torch
+        return torch.nn.functional.softplus(x)
+    return np.logaddexp(0, x)
+
+
+def sv_of(z, beta=None):
+    """多元数 z（最後の軸が A 成分）→ 符号つき真偽値ベクトル（2A 成分）。
+    beta = None: 正の部分は +e_k、負の部分は −e_k に置き、反対側は偽 −1（max(z, 0) なので原点で滑らかでない）。
+    beta > 0: n₊ = softplus(βz)/β, n₋ = softplus(−βz)/β。softplus(u) − softplus(−u) = u なので sv_value は z にちょうど戻り、
+      何回でも微分できる。代わりに両側に打ち消される分 c = softplus(−β|z|)/β（原点で log 2/β）が残る。β → ∞ で beta = None に近づく。"""
+    xp = _xp(z)
+    if beta is None:
+        zero = xp.zeros_like(z)
+        return t_of_n(_cat(xp, [xp.where(z > 0, z, zero), xp.where(z < 0, -z, zero)]))
+    return t_of_n(_cat(xp, [_softplus(xp, beta * z) / beta, _softplus(xp, -beta * z) / beta]))
 
 
 def sv_value(x):
@@ -84,14 +100,35 @@ def table_tensor(T):
     return C
 
 
-def _tensor(table, m, gammas, like):
-    if table is None:
-        C = table_tensor(signed_table(m // 2, gammas))
-    elif getattr(table, 'ndim', np.ndim(table)) == 2:
-        C = table_tensor(table)
-    else:
-        return table if _xp(table).__name__ == 'torch' else _like(np.asarray(table, dtype=float), like)
-    return _like(C, like)
+_GATHER = {}
+
+
+def _gather_index(T):
+    """整数の表 T → 各 g に集まる (a, b) の番号の表 (m, k)（足りない所は m² = 0 の列を指す）。"""
+    T = np.asarray(T); key = T.tobytes() + bytes(T.shape)
+    if key not in _GATHER:
+        m = T.shape[0]; flat = T.reshape(-1); cnt = np.bincount(flat, minlength=m); k = int(cnt.max())
+        G = np.full((m, k), m * m, dtype=np.int64)
+        for g in range(m):
+            ids = np.nonzero(flat == g)[0]; G[g, :len(ids)] = ids
+        _GATHER[key] = G
+    return _GATHER[key]
+
+
+def _bilinear(nx, ny, table, gammas):
+    """Σ_{a,b} C[a, b, g] nx_a ny_b。整数の表なら m³ の行列を作らず、各 g に集まる m 個（ラテン方陣なら）を足すだけ（O(m²)）。"""
+    xp = _xp(nx); m = nx.shape[-1]
+    P = nx[..., :, None] * ny[..., None, :]
+    P = P.reshape(P.shape[:-2] + (m * m,))
+    if table is None or getattr(table, 'ndim', np.ndim(table)) == 2:
+        T = signed_table(m // 2, gammas) if table is None else table
+        G = _gather_index(T if xp is np else np.asarray(T))
+        P = _cat(xp, [P, xp.zeros_like(P[..., :1])])
+        if xp.__name__ == 'torch':
+            G = xp.as_tensor(G, device=P.device)
+        return P[..., G].sum(-1)
+    C = table if xp.__name__ == 'torch' and _xp(table).__name__ == 'torch' else _like(np.asarray(table, dtype=float), nx)
+    return P @ C.reshape(m * m, m)
 
 
 def sv_mul(x, y, gammas=None, table=None):
@@ -99,10 +136,28 @@ def sv_mul(x, y, gammas=None, table=None):
     table: None = ケイリー＝ディクソンの符号つき表（成分 2A, gammas で段ごとの符号）; 整数の表 (m, m)（table_of など）;
     構造定数 C (m, m, m)（numpy か torch, 学習する重みでもよい）。
     C ≥ 0 なら箱 [−1, 1) から出ず、各 (a, b) で Σ_g C = 1 なら総量はちょうど掛け算（table_laws で確かめられる）。"""
-    m = x.shape[-1]; nx, ny = n_of_t(x), n_of_t(y)
-    C = _tensor(table, m, gammas, nx)
-    P = nx[..., :, None] * ny[..., None, :]
-    return t_of_n(P.reshape(P.shape[:-2] + (m * m,)) @ C.reshape(m * m, m))
+    return t_of_n(_bilinear(n_of_t(x), n_of_t(y), table, gammas))
+
+
+def sv_factor(x):
+    """t のベクトル → 分けた形 (P, d): 大きさ = 総量の補助座標の対 P = (1 − t, 1 + t)（ops.pair_of_n, 相対精度のまま）、向き d = 配分（和 1）。"""
+    from .ops import pair_of_n
+    n = n_of_t(x); N = n.sum(-1)
+    return pair_of_n(N), _safe_div(_xp(x), n, N[..., None])
+
+
+def sv_mul_f(f1, f2, gammas=None, table=None):
+    """分けた形のままの積: (P₁, d₁)·(P₂, d₂) = (pmul(P₁, P₂), Σ C d₁ d₂)。大きさと向きは積でちょうど分かれるので（配分の表なら）、
+    大きな n を作らず、深い鎖でも大きさは対で相対精度のまま・向きは和 1 のまま（極に丸まらない）。"""
+    from .ops import pmul
+    return pmul(f1[0], f2[0]), _bilinear(f1[1], f2[1], table, gammas)
+
+
+def sv_unfactor(f):
+    """分けた形 → t のベクトル: n_k = d_k · b/a を t_k = (d_k b − a)/(d_k b + a) で（割り算 b/a をしない）。"""
+    P, d = f; a, b = P[..., :1], P[..., 1:]
+    num, den = d * b - a, d * b + a
+    return _safe_div(_xp(d), num, den) + (den == 0) * -1.0
 
 
 def table_laws(table, tol=1e-9):
