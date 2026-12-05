@@ -72,7 +72,10 @@ def tpow(t, k):
     """n^k の t（k は正の整数）。"""
     if int(k) != k or k < 1:
         raise ValueError('k は正の整数（それ以外の n^k は n = 0 で滑らかでない）')
+    if int(k) == 1:                                                                # 恒等: −1 でも傾き 1 のまま（分岐で 0 にしない）
+        return _below(t)
     xp = _xp(t); k = int(k); t = _below(t); start = t == -1                       # 全域で tanh(k·atanh t)（(1 ± t)ᵏ を作らないのであふれない）
+    #                                                                                k ≥ 2 の −1 での傾きは数学的にも 0（1 + t が k 乗で効く）
     ts = xp.where(start, xp.zeros_like(t), t)                                      # 始まり −1 だけ別に（atanh(−1) = −∞ の勾配を出さない）
     return _below(xp.where(start, -xp.ones_like(t), xp.tanh(k * xp.arctanh(ts))))
 

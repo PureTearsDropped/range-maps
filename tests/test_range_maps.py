@@ -798,6 +798,12 @@ def test_large_powers():
             assert y[5] == -1 and y[6] == 0
             P = rm.ppow(rm.pair_of_t(t), k); assert not np.isnan(P).any() and np.all(P[..., 0] > 0)
     P = rm.ppow(rm.pair_of_n(np.array([2.0])), 1000); assert abs(rm.logn_of_pair(P)[0] / (1000 * np.log(2)) - 1) < 1e-12   # 2¹⁰⁰⁰ を対で
+    try:                                                                                      # −1 での傾き: k = 1 は 1（恒等）, k ≥ 2 は 0（数学的にも）
+        import torch
+        for k, g in ((1, 1.0), (2, 0.0), (3, 0.0)):
+            x = torch.tensor([-1.0], dtype=torch.float64, requires_grad=True); rm.tpow(x, k).sum().backward(); assert x.grad.item() == g, (k, x.grad)
+    except ImportError:
+        pass
     assert np.allclose(rm.tpow(np.array([0.3, -0.6]), 3), [((1.3) ** 3 - 0.7 ** 3) / (1.3 ** 3 + 0.7 ** 3), (0.4 ** 3 - 1.6 ** 3) / (0.4 ** 3 + 1.6 ** 3)])
 
 
