@@ -771,6 +771,23 @@ def test_open_end():
         assert all(((o < 1) & (o >= -1)).all() for o in outs) and torch.isfinite(x.grad).all()
 
 
+
+def test_region_formulas():
+    """場所で式を変える（意味は同じ）: float32 の結果を float64 で計算した値と比べ、真ん中・上の端・下の端どれでも数 ulp 以内。
+    （前は べき が真ん中で数百 ulp・並列が真ん中と上の端で数 ulp ずれていた）"""
+    R = np.random.default_rng(9); f = np.float32
+    reg = {'中': R.uniform(-0.6, 0.6, 400), '上': 1 - 10.0 ** -R.uniform(1, 6.5, 400), '下': -1 + 10.0 ** -R.uniform(1, 6.5, 400)}
+    for r1 in reg:
+        for r2 in reg:
+            a, b = reg[r1].astype(f), reg[r2].astype(f); A, B = a.astype(np.float64), b.astype(np.float64)
+            for fn in (rm.oplus, rm.boxplus, rm.ominus, rm.parallel, lambda x, y: rm.tpow(x, 3), lambda x, y: rm.tpow(x, 7)):
+                got, ref = fn(a, b).astype(np.float64), fn(A, B)
+                ref32 = np.minimum(ref, float(np.nextafter(f(1), f(0))))
+                ulp = np.abs(np.spacing(ref32.astype(f))).astype(np.float64)
+                cond = np.abs(fn(A + np.abs(np.spacing(a)).astype(np.float64), B) - ref) + np.abs(fn(A, B + np.abs(np.spacing(b)).astype(np.float64)) - ref)
+                assert np.all(np.abs(got - ref32) <= 4 * (ulp + cond)), (r1, r2, fn)
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

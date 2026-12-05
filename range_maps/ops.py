@@ -22,7 +22,9 @@
   t を逆に n に戻すのは n = (1 + t)/(1 − t)（t = 1 は ∞ で、a/0 = 0 の規約で 0 と読まない — 届かない点なので呼ばない）。
 
   有限精度: t は 1 と −1 の近くで浮動小数点の間隔が一定なので、float32 では n ≳ 10⁷（float64 では ≳ 10¹⁵）で 1 の一つ手前に止まる
-  （どの演算も丸めで終わり 1 には届かせない: 結果を「1 より小さい最大の数」で止め、対の a = 1 − t は最小の正規数で止める）。
+  （どの演算も丸めで終わり 1 には届かせない: 結果を「1 より小さい最大の数」で止め、対の a = 1 − t は最小の正の数で止める）。
+  場所で式を変える（意味は同じ）: 打ち消しが起きる所だけ、⊞ は両方正なら 1 − t から・べきは真ん中で tanh(k·atanh t)・並列は −(−t₁ ⊞ −t₂)・
+  t_of_n は ∞ だけ 1 − 2/(n + 1)。60 桁の計算と比べ、どの演算も場所によらず入力の丸めで避けられない誤差のおよそ 2 倍以内。
   補助座標の対 P = (a, b) = (1 − t, 1 + t) = (2/(n + 1), 2n/(n + 1))（a + b = 2, n = b/a）で持つと、大きな n は小さな a、小さな n は
   小さな b として相対精度のまま持てる（float32 で 10^±38 まで, その先は非正規数で精度が落ち 10^±45 で a = 0 か b = 0 = 端そのもの）。
   対の演算は正の数の掛け算と足し算だけで、引き算（桁落ち）がない:
@@ -40,7 +42,9 @@ from ._backend import _xp, _below, _floor_tiny
 
 def t_of_n(n):
     """n ∈ [0, ∞) → t = (n − 1)/(n + 1) ∈ [−1, 1)。"""
-    return _below(1 - 2 / (n + 1))                                                 # = (n − 1)/(n + 1); n = ∞ でも NaN にせず終わりの一つ手前へ
+    xp = _xp(n); fin = n < float('inf')                                             # 有限なら (n − 1)/(n + 1)（n − 1 が正確）、∞ だけ 1 − 2/(n + 1)
+    nf = xp.where(fin, n, xp.ones_like(n))
+    return _below(xp.where(fin, (nf - 1) / (nf + 1), 1 - 2 / (n + 1)))
 
 
 def n_of_t(t):
@@ -68,8 +72,10 @@ def tpow(t, k):
     """n^k の t（k は正の整数）。"""
     if int(k) != k or k < 1:
         raise ValueError('k は正の整数（それ以外の n^k は n = 0 で滑らかでない）')
-    a, b = (1 + t) ** int(k), (1 - t) ** int(k)
-    return _below((a - b) / (a + b))
+    xp = _xp(t); k = int(k); a, b = (1 + t) ** k, (1 - t) ** k
+    mid = xp.abs(t) < 0.5                                                          # 真ん中: 引き算が打ち消し合うので同じ意味の tanh(k·atanh t)
+    tm = xp.where(mid, t, xp.zeros_like(t))
+    return _below(xp.where(mid, xp.tanh(k * xp.arctanh(tm)), (a - b) / (a + b)))
 
 
 def recip(t):
@@ -87,9 +93,8 @@ def parallel(t1, t2):
     """n₁n₂/(n₁ + n₂) の t（並列の和, 1/(1/n₁ + 1/n₂)）= (t₁ + t₂ + 3t₁t₂ − 1)/(3 + t₁ + t₂ − t₁t₂)。
     単位元は届かない 1、−1 は吸い込む（0 と何を並べても 0; 両方 −1 も −1）。t > −1 では recip で ⊞ と入れ替わる:
     recip(t₁ ⊞ t₂) = parallel(recip t₁, recip t₂)。−1 が入るとこの対応だけ崩れる（−1 の逆数は −1 なので）。"""
-    xp = _xp(t1 * t2); u, v = 1 + t1, 1 + t2                                          # 1 + t = 2uv/(u(2 − v) + 2v) ≥ 0 なので −1 を下に割らない
-    den = u * (2 - v) + 2 * v; bad = den == 0                                          # den = 0 は両方 −1 のときだけ
-    return _below(xp.where(bad, -xp.ones_like(den), 2 * u * v / xp.where(bad, xp.ones_like(den), den) - 1))
+    xp = _xp(t1 * t2); start = (t1 == -1) | (t2 == -1)                              # 偽 −1 は吸い込む
+    return xp.where(start, -xp.ones_like(t1 * t2), -boxplus(-t1, -t2))                # recip の双対 −(−t₁ ⊞ −t₂): ⊞ はどの場所でも精度が良い
 
 
 def scale(t, c):
