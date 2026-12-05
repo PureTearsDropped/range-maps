@@ -33,8 +33,10 @@
   そのとき増幅 s(a, b) = Σ_g |c| が組ごとに違い、大きさが向きに依存する（sv_mul_f はその倍率も扱う）。
   構造定数の数: 一般の C は m³ 個。整数の表（ラテン方陣など）なら m² 個で、積も各 g に集まる項を足すだけ（O(m²)）。
 
-  有限精度: 箱の中の値どうしの一回の積は n で float の範囲に収まる（float64 で n ≤ 2·10¹⁶ の積）。結果が 1 に丸まるのは
-  ops の ⊕ と同じ（float64 で n ≳ 10¹⁵）。numpy と torch のどちらでも動く。
+  有界性: sv_mul・sv_factor・sv_mul_f（対）・sv_unfactor は途中で n を作らず、どの値も [−1, 1]（対は [0, 2]）に収まる。
+  届かない終わり 1 には丸めでだけ届き（float64 で総量 ≳ 10¹⁵ の t, 対では ≳ 10³⁰⁸）、そこから先も NaN にならない
+  （丸めで 1 の成分があれば向きはそこだけに集まる）。有界でないのは sv_factor(x, log=True) だけ（深さを優先するときに選ぶ）。
+  numpy と torch のどちらでも動く。
 """
 import numpy as np
 from ._backend import _xp, _cat, _safe_div, _like
@@ -138,10 +140,12 @@ def _bilinear(nx, ny, table, gammas):
 
 def sv_mul(x, y, gammas=None, table=None):
     """積 (x·y)_g = Σ_{a,b} C[a, b, g] n_a n_b を t で。n の上の正の数の積と和だけ。
+    途中で n を作らず、分けた形（大きさは補助座標の対, 向きは配分）を通して計算するので、入力も途中も出力も [−1, 1] に収まる
+    （届かない終わり 1 には丸めでだけ届き、その後も NaN にならない）。
     table: None = ケイリー＝ディクソンの符号つき表（成分 2A, gammas で段ごとの符号）; 整数の表 (m, m)（table_of など）;
     構造定数 C (m, m, m)（numpy か torch, 学習する重みでもよい）。
     C ≥ 0 なら箱 [−1, 1) から出ず、各 (a, b) で Σ_g C = 1 なら総量はちょうど掛け算（table_laws で確かめられる）。"""
-    return t_of_n(_bilinear(n_of_t(x), n_of_t(y), table, gammas))
+    return sv_unfactor(sv_mul_f(sv_factor(x), sv_factor(y), gammas, table))
 
 
 def sv_factor(x, log=False):
@@ -150,11 +154,18 @@ def sv_factor(x, log=False):
               （float64 で総量 ≈ 10^±308, float32 で 10^±38 を越えると a か b が 0 = 端そのものに落ちる）。
     log=True : log 総量（実数一つ, 積は足し算）— 有界ではないが、深い鎖でもアンダーフローもオーバーフローもしない
               （float64 で log が 10³⁰⁸ まで）。総量 0（全部偽）は −inf。"""
-    from .ops import pair_of_n
-    xp = _xp(x); n = n_of_t(x); N = n.sum(-1); d = _safe_div(xp, n, N[..., None])
-    if log:
-        return xp.log(N), d
-    return pair_of_n(N), d
+    xp = _xp(x); a, b = 1 - x, 1 + x                                                  # 成分ごとの対, n_k = b_k/a_k を作らない
+    amin = a.amin(-1, keepdim=True) if xp.__name__ == 'torch' else a.min(-1, keepdims=True)
+    zero, pos = a == 0, amin > 0
+    w = xp.where(zero, b, xp.where(pos, b * amin / xp.where(zero, xp.ones_like(a), a), xp.zeros_like(a)))   # w_k = n_k · amin ≤ b_k
+    W = w.sum(-1); am = amin[..., 0]; d = _safe_div(xp, w, W[..., None])                 # 丸めで 1 の成分があれば、向きはそこだけに
+    if log:                                                                           # log N = log W − log amin（全部偽は −inf, 丸めで 1 なら +inf）
+        one = xp.ones_like(W); p0 = pos[..., 0]
+        L = xp.log(xp.where(W > 0, W, one)) - xp.log(xp.where(p0, am, one))
+        return xp.where(~p0, xp.inf * one, xp.where(W > 0, L, -xp.inf * one)), d
+    den = W + am                                                                      # 総量 N = W/amin の対 (2/(N+1), 2N/(N+1)) = (2amin, 2W)/(W + amin)
+    P = _cat(xp, [(2 * am / xp.where(den > 0, den, xp.ones_like(den)))[..., None], (2 * W / xp.where(den > 0, den, xp.ones_like(den)))[..., None]])
+    return xp.where((den > 0)[..., None], P, _like(np.array([2.0, 0.0]), P) * xp.ones_like(P)), d
 
 
 def _is_log(f):

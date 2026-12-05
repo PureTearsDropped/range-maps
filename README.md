@@ -313,6 +313,11 @@ the direction a distribution. Two kinds of zero separate: a structural zero (s =
 matrices) is all-false inside the box too, while a cancelling zero (v × v in so(3), sedenion zero
 divisors) keeps non-false components in the box. `table_laws` reports the gain range and structural zeros.
 
+Boundedness. `sv_mul`, `sv_factor`, `sv_mul_f` (with the pair) and `sv_unfactor` never form n: every
+value stays in [−1, 1] (the pair in [0, 2]); the unreached end 1 is reached only by rounding and nothing
+turns into NaN after that (a component rounded to 1 takes the whole direction). Only
+`sv_factor(x, log=True)` is unbounded, chosen when depth matters more.
+
 Limits. The pair keeps relative precision only down to the float range (about 10^±308 in float64,
 10^±38 in float32); beyond that `sv_factor(x, log=True)` keeps the size as log of the total, which
 neither underflows nor overflows in deep chains but is no longer bounded. Laws of the original algebra
@@ -449,6 +454,8 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    符号 στ·sign(c) の側の e_g へ |c|）。引き算は出ず、`sv_value` に写すと元の積（打ち消しは写すときに初めて起きる）。払うのは増幅 s(a, b) = Σ_g |c|（掛けたとき総量が何倍になるかが
    向きの組で変わる）: 全部 1（ケイリー＝ディクソン・群・ループ）でないと総量は掛け算でなく、大きさが向きに依存する（`sv_mul_f` はその倍率も扱い、向きは配分のまま）。
    0 は 2 種類に分かれる: 構造の 0（s = 0, 行列の E₁₁E₂₂）は箱の中でも全部偽、打ち消しの 0（so(3) の v × v・セデニオンの零因子）は箱に成分が残る。
+   有界性: `sv_mul`・`sv_factor`・`sv_mul_f`（対）・`sv_unfactor` は途中で n を作らず、どの値も [−1, 1]（対は [0, 2]）に収まる。届かない終わり 1 には丸めでだけ届き、
+   その先も NaN にならない（丸めで 1 の成分があれば向きはそこだけに）。有界でないのは `sv_factor(x, log=True)` だけ（深さを優先するときに選ぶ）。
    限界: 補助座標の対は float の範囲（float64 で 10^±308）で尽きる。その先は `sv_factor(x, log=True)`（大きさを log 総量で, 有界ではないが深い鎖でもあふれない）。
    元の代数の法則は `sv_value` で写した値では必ず成り立つが、箱の中のベクトルでも成り立つとは限らない: 各 (a, b) の行き先が一つの表（ケイリー＝ディクソン — 八元数の交代性も
    箱の中で成り立つ —・群・ループ・係数 0/1 の行列）では保たれ、基底を混ぜた結合的な代数（乱数の基底の 2×2 行列）は箱の中では結合しない（同じ値に、打ち消された分の違う箱のベクトルが複数ある）。

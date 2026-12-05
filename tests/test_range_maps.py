@@ -658,7 +658,7 @@ def test_signed_precision_and_smooth():
     with np.errstate(divide='ignore', invalid='ignore'):                                      # t の道は途中で 1 に丸まり、その先は 1/0
         for _ in range(9):
             x = rm.sv_mul(x, x0); f = rm.sv_mul_f(f, rm.sv_factor(x0))
-    assert not np.all((x >= -1) & (x < 1))                                                   # t のままだと 1 に丸まり、その先は NaN
+    assert np.all((x >= -1) & (x <= 1)) and np.any(x == 1)                                  # t のままでも NaN にならず、丸めで終わり 1 に届くだけ
     a, b = f[0][..., 0], f[0][..., 1]; assert np.allclose(np.log(b / a), 10 * logN, rtol=1e-12)  # 対なら総量 ≈ 10⁶³ を相対精度で
     assert np.allclose(f[1].sum(-1), 1) and np.all(f[1] >= 0)
     y = rm.sv_unfactor(rm.sv_mul_f(rm.sv_factor(x0[:, :]), rm.sv_factor(x0)))
@@ -712,7 +712,10 @@ def test_signed_review_points():
     fp, fl = rm.sv_factor(x0), rm.sv_factor(x0, log=True); L0 = fl[0]
     for _ in range(80):                                                                       # 総量 ≈ (2·10⁶)⁸¹ ≈ 10⁵¹⁰
         fp = rm.sv_mul_f(fp, rm.sv_factor(x0)); fl = rm.sv_mul_f(fl, rm.sv_factor(x0, log=True))
-    assert np.any(fp[0][..., 0] == 0)                                                         # 対は float64 の下限で尽きる
+    assert np.any(fp[0][..., 0] == 0) and np.all((fp[0] >= 0) & (fp[0] <= 2))                # 対は float64 の下限で尽きる（有界のまま端に）
+    y = rm.sv_unfactor(fp); assert not np.isnan(y).any() and np.all((y >= -1) & (y <= 1))
+    P, dd = rm.sv_factor(np.array([[0.5, 1.0, -1, 0.2]])); assert np.allclose(P, [[0, 2]]) and np.allclose(dd, [[0, 1, 0, 0]])
+    P, dd = rm.sv_factor(-np.ones((1, 4))); assert np.allclose(P, [[2, 0]]) and np.all(dd == 0)
     assert np.allclose(fl[0], 81 * L0) and np.allclose(fl[1].sum(-1), 1)                    # log ならそのまま
     y = rm.sv_mul(x0, x0); assert np.allclose(rm.sv_unfactor(rm.sv_mul_f(rm.sv_factor(x0, log=True), rm.sv_factor(x0, log=True))), y)
     E = np.zeros((4, 4, 4))
