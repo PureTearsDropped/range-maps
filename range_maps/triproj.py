@@ -57,7 +57,10 @@ def _lazy(xp, e, big):
 
 def _renorm(xp, u, v):
     """v を [½, 2^big) に（u も同じ 2 のべきで）。非正規数の u を右にずらして丸めないよう、縮めるのは v が大きすぎるときだけ。"""
-    ev = _exp2(xp, v); e = _cap(xp, _lazy(xp, ev, _big(v)), xp.abs(u))
+    ev = _exp2(xp, v); e = _lazy(xp, ev, _big(v))
+    if xp is np and not np.any(e > 0):                                                   # 近道（numpy）: 縮める要素がなければ調整は要らない
+        return _pow2(xp, u, e), _pow2(xp, v, e)
+    e = _cap(xp, e, xp.abs(u))
     force = ev - (_B._finfo(v)[1] // 2 - 2)                                             # v が型の範囲の半分を超えるなら、そこまではかならず縮める（あふれ防止）
     e = _f(xp, force > e, force, e)
     return _pow2(xp, u, e), _pow2(xp, v, e)
@@ -151,8 +154,10 @@ def _is_zero(P):
 
 def _from_AB(xp, A, B, um, vm):
     """n = B/A → (u, v, r)。領域は比較だけ。真ん中は渡された (um, vm)。"""
-    em = _exp2(xp, xp.maximum(A, B)); e = _cap(xp, _lazy(xp, em, _big(A)), xp.minimum(A, B))
-    force = em - (_B._finfo(A)[1] // 2 - 2); e = _f(xp, force > e, force, e)            # 大きすぎるなら範囲の半分までは縮める
+    em = _exp2(xp, xp.maximum(A, B)); e = _lazy(xp, em, _big(A))
+    if not (xp is np and not np.any(e > 0)):                                             # 近道（numpy）: 縮める要素がなければ調整は要らない
+        e = _cap(xp, e, xp.minimum(A, B))
+        force = em - (_B._finfo(A)[1] // 2 - 2); e = _f(xp, force > e, force, e)        # 大きすぎるなら範囲の半分までは縮める
     A, B = _pow2(xp, A, e), _pow2(xp, B, e)                                              # 小さすぎれば大きくする（丸めなし）
     hi, lo = B >= 3 * A, A >= 3 * B; tot = A + B
     u = _f(xp, hi, -2 * A, _f(xp, lo, 2 * B, um)); v = _f(xp, hi | lo, tot, vm)
@@ -161,7 +166,12 @@ def _from_AB(xp, A, B, um, vm):
 
 def _prep(P):
     """計算の前に: v を型の範囲の半分以下に（あふれ防止）してから、対の小さいほうが非正規数なら大きくする。"""
-    u, v, r = P; xp = _xp(u); u, v = _renorm(xp, u, v); return _lift_P((u, v, r))
+    u, v, r = P; xp = _xp(u)
+    if xp is np:                                                                         # 近道（numpy）: 調整の要る要素（u が非正規数・v が範囲の外）がなければそのまま
+        tiny = _B._finfo(u)[2]; hi = 2.0 ** _big(v)
+        if not np.any((v >= hi) | (v < 0.5) | ((u != 0) & (np.abs(u) < tiny))):
+            return P
+    u, v = _renorm(xp, u, v); return _lift_P((u, v, r))
 
 
 def tp_mul(X, Y):
@@ -180,8 +190,10 @@ def tp_mul(X, Y):
 def tp_add(X, Y):
     X, Y = _prep(X), _prep(Y)
     xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair(X), _pair(Y); (u1, v1, r1), (u2, v2, r2) = X, Y
-    em = _exp2(xp, xp.maximum(a1, a2)); e = _cap(xp, _lazy(xp, em, _big(a1)), xp.minimum(a1, a2))
-    force = em - (_B._finfo(a1)[1] // 2 - 2); e = _f(xp, force > e, force, e); a1s, a2s = _pow2(xp, a1, e), _pow2(xp, a2, e)   # a が小さすぎれば大きくしてから掛ける（丸めなし）
+    em = _exp2(xp, xp.maximum(a1, a2)); e = _lazy(xp, em, _big(a1))
+    if not (xp is np and not np.any(e > 0)):
+        e = _cap(xp, e, xp.minimum(a1, a2)); force = em - (_B._finfo(a1)[1] // 2 - 2); e = _f(xp, force > e, force, e)
+    a1s, a2s = _pow2(xp, a1, e), _pow2(xp, a2, e)   # a が小さすぎれば大きくしてから掛ける（丸めなし）
     A, B = a1 * a2s, b1 * a2s + b2 * a1s                                            # (a₁a₂, b₁a₂ + b₂a₁) を同じ 2^(−e) で
     # 真ん中の結果: どちらも真ん中なら ⊞ の分子分母, 始まりの近く＋真ん中は引き算のない形（tri._add_mid に v₁v₂ を掛けたもの）
     T1, T2 = _tnum(X), _tnum(Y)
