@@ -954,6 +954,11 @@ def test_sum_strong_cancellation():
             g = (int(got[2][i]) + Fr(float(got[0][i])) / Fr(float(got[1][i]))) if isinstance(got, tuple) else Fr(float(got[i]))
             rel.append(float(abs(g - ex[i]) / abs(ex[i])))
         assert max(rel) < 4 * np.finfo(f).eps, max(rel)
+    X = (np.array([-14747.2177734375], f), np.array([59634.68359375], f), np.array([0], np.int8))     # レビューで最大誤差だった組（Sum2 で 4.37e-5）
+    Y = (np.array([-13223.7275390625], f), np.array([30601.69140625], f), np.array([0], np.int8))
+    x, y = Fr(float(X[0][0])) / Fr(float(X[1][0])), Fr(float(Y[0][0])) / Fr(float(Y[1][0])); n = (1 + x) / (1 - x) + (1 + y) / (1 - y); e = (n - 1) / (n + 1)
+    G = rm.tp_add(X, Y); g = int(G[2][0]) + Fr(float(G[0][0])) / Fr(float(G[1][0]))
+    assert float(abs(g - e) / abs(e)) < np.finfo(f).eps
 
 
 if __name__ == '__main__':
