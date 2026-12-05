@@ -317,6 +317,37 @@ def test_torch():
     (rm.oplus(tt, tt.flip(0)) + rm.boxplus(tt, tt.flip(0)) + rm.tpow(tt, 3)).sum().backward(); assert torch.isfinite(tt.grad).all()
 
 
+# ---------------------------------------------------------------- 有限精度（float32）: 補助座標の対と、Lift の桁落ちしない逆写像
+def test_float32_range():
+    f = np.float32
+    t, P = f(0.0), rm.pair_of_n(np.array(1.0, dtype=f)); t10, P10 = f(9 / 11), rm.pair_of_n(np.array(10.0, dtype=f))
+    for k in range(1, 41):
+        t = rm.oplus(t, t10); P = rm.pmul(P, P10)
+        assert P.dtype == f and abs(rm.logn_of_pair(P.astype(np.float64)) / math.log(10) - k) < 2e-4 * k, k     # 対は 10⁴⁰ まで（float32 の最大 3e38 を超えても）
+    assert t == 1                                                                                     # t だけでは 1 に丸まっている
+    Q = rm.pair_of_n(np.array(1e-30, dtype=f)); S = rm.padd(Q, Q)                                        # 小さい側も（b に持つ）
+    assert abs(rm.logn_of_pair(S.astype(np.float64)) - math.log(2e-30)) < 1e-4
+    assert np.allclose(rm.precip(P10), rm.pair_of_n(np.array(0.1, dtype=f)), atol=1e-7)
+    assert np.allclose(rm.ppow(P10, 3), rm.pair_of_n(np.array(1000.0, dtype=f)), rtol=1e-5)
+    I = rm.pair_of_n(np.array([0.0, np.inf])); assert np.array_equal(I, [[2, 0], [0, 2]])               # 0 と ∞ もちょうど表せる
+    # Lift: 大きさ 10 の四元数を 30 回掛けて、float32 のまま読み戻す（h は 1 に丸まるが a が大きさを持つ）
+    R = np.random.default_rng(5); u = R.normal(size=(30, 4)).astype(f); u = 10 * u / np.linalg.norm(u, axis=-1, keepdims=True)
+    L = rm.lift(u[:1]); z = u[0].astype(np.float64)[None]
+    for i in range(1, 30):
+        L = rm.lift_mul(L, rm.lift(u[i:i + 1])); z = rm.cd_prod(z, u[i:i + 1].astype(np.float64))
+    assert L.dtype == f and L[0, -1] == 1                                                             # 高さは 1 に丸まっている
+    zz = rm.unlift(L).astype(np.float64)
+    assert abs(np.log10(np.linalg.norm(zz)) - 30) < 1e-3 and np.allclose(zz / np.linalg.norm(zz), z / np.linalg.norm(z), atol=1e-4)
+    # 和: 大きさ 1e12 と 2e12 の同じ向き → 3e12、逆向き → 1e12（float32 で; 和は 10¹³ あたりまで）
+    a = np.array([[1e12, 0, 0, 0]], dtype=f)
+    assert abs(np.linalg.norm(rm.unlift(rm.lift_add(rm.lift(a), rm.lift(2 * a)))) / 3e12 - 1) < 1e-5
+    assert abs(np.linalg.norm(rm.unlift(rm.lift_add(rm.lift(-a), rm.lift(2 * a)))) / 1e12 - 1) < 1e-5
+    # lift と unlift の往復: float32 で 1e-30 〜 1e38 まで（|z|² を作らない）
+    for v in (1e-30, 1e-5, 1.0, 1e5, 1e20, 1e30, 1e38):                                      # |z| が float32 の最大 3.4e38 未満
+        zv = np.array([[v, -v / 2, 0, v / 3]], dtype=f); back = rm.unlift(rm.lift(zv))
+        assert np.allclose(back.astype(np.float64), zv.astype(np.float64), rtol=1e-6), v
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

@@ -10,6 +10,11 @@
       h は n = |z|² の t（range_maps.ops）: z = 0 → −1（始まり, 届く）・|z| = 1 → 0（基準）・∞ → 1（届かない）
       a は向きを持ち、始まりと終わりで 0（向きの決まらない所で自然に消える）。z の有理式で、原点も含めて何回でも微分できる。
       |z| そのもの（原点で微分できない）ではなく |z|² を n にするのが要点。unlift(L) = a/(1 − h)。
+      有限精度: 北極の近く（|z| 大）では h が 1 に丸まるが、横 a ≈ 2z/|z|² は相対精度を保つ。|a|² + h² = 1 なので
+      1 − h = |a|²/(1 + h)、1 + h = |a|²/(1 − h) と引き算なしで出せる（_om, _op）。unlift と和・積はこれを使うので、
+      h だけを見ると float32 では |z| ≈ 10⁴ で 1 に丸まるが、lift・unlift は |z|² を作らず a から読むので、普通の型の積（簡単な形）を重ねても
+      float32 で 10³⁸ あたりまで大きさを保つ（測定: 10 の 30 乗まで相対 1e-7）。和と一般形の積は 1 − h を |a|² から作るので、
+      float32 では |z| ≲ 10¹³（float64 では ≲ 10¹⁰⁰ ほど）まで正確（測定: 和の相対誤差 1e-7, 10¹⁴ で 1e-3, 10¹⁵ で崩れる）。
 
   Lift の座標のまま閉じた演算（どれも有理式で、球の上から出ない）:
       lift_mul   どの代数でも: D = (1 − h₁)(1 − h₂), p = a₁a₂（多元数の積）→ (2Dp, |p|² − D²)/(|p|² + D²)   = lift(z₁z₂)
@@ -60,15 +65,24 @@ def basis_squares(M, gammas=None):
 
 
 # ---------------------------------------------------------------- Lift
+def _amax(xp, a):
+    m = xp.abs(a)
+    return (m.amax(-1, keepdim=True) if xp.__name__ == 'torch' else m.max(-1, keepdims=True))
+
+
 def _w(z):
     """w = 2/(|z|² + 1) を 1/(½|z|² + ½) で（|z|² があふれても値・勾配に NaN を出さない）。"""
     return 1 / (0.5 * (z * z).sum(-1)[..., None] + 0.5)
 
 
 def lift(z):
-    """z（A 成分）→ (a, h)（A+1 成分, 単位球の上）。"""
+    """z（A 成分）→ (a, h)（A+1 成分, 単位球の上）。|z| > 1 では u = z/|z|, q = 1/|z| として a = 2uq/(1 + q²), h = (1 − q²)/(1 + q²)
+    （|z|² を作らないので float32 でも 3e38 まで a が大きさを持つ; |z| は最大成分で割ってから測る）。"""
     xp = _xp(z); w = _w(z)
-    return _cat(xp, [z * w, 1 - w])
+    m = _amax(xp, z); zn = _safe_div(xp, z, m); nn = _norm(xp, zn)[..., None]; r = m * nn
+    q = _safe_div(xp, xp.ones_like(r), r); u = _safe_div(xp, zn, nn); den = 1 + q * q
+    big = r > 1
+    return _cat(xp, [_where(xp, big, 2 * u * q / den, z * w), _where(xp, big, (1 - q * q) / den, 1 - w)])
 
 
 def lift_height(z):
@@ -76,10 +90,23 @@ def lift_height(z):
     return 1 - _w(z)[..., 0]
 
 
+def _om(xp, a, h):
+    """1 − h を桁落ちなく: h > 0 では |a|²/(1 + h)。"""
+    return _where(xp, h > 0, _safe_div(xp, _dot(xp, a, a), 1 + h), 1 - h)
+
+
+def _op(xp, a, h):
+    """1 + h を桁落ちなく: h < 0 では |a|²/(1 − h)。"""
+    return _where(xp, h < 0, _safe_div(xp, _dot(xp, a, a), 1 - h), 1 + h)
+
+
 def unlift(L):
-    """(a, h) → z = a/(1 − h)。北極（h = 1, ∞）は a/0 = 0 の規約で 0 と読む（lift_outside が 1）。"""
-    xp = _xp(L)
-    return _safe_div(xp, L[..., :-1], (1 - L[..., -1])[..., None])
+    """(a, h) → z = a/(1 − h)。北極側（h > 0）では z = (a/|a|)·(1 + h)/|a| として、1 − h の桁落ちも |a|² のアンダーフローも避ける
+    （|a| は最大成分で割ってから測る）。北極（a = 0, h = 1, ∞）は a/0 = 0 の規約で 0 と読む（lift_outside が 1）。"""
+    xp = _xp(L); a, h = _split(L)
+    m = _amax(xp, a); an = _safe_div(xp, a, m); nn = _norm(xp, an)[..., None]     # |a| = m·nn, nn ∈ [1, √A]（a ≠ 0）
+    north = _safe_div(xp, an, nn) * _safe_div(xp, 1 + h, m * nn)
+    return _where(xp, h > 0, north, _safe_div(xp, a, 1 - h))
 
 
 def lift_outside(L):
@@ -107,16 +134,16 @@ def lift_mul(L1, L2, gammas=None):
     if A in NORMED and (gammas is None or all(g == -1 for g in gammas)):
         d = 1 + h1 * h2
         return _cat(xp, [p / d, (h1 + h2) / d])
-    D = (1 - h1) * (1 - h2); s = _sq(xp, p); den = s + D * D           # |z₁z₂|² = |p|²/D²（ノルムが掛け算で合成されない代数）
+    D = _om(xp, a1, h1) * _om(xp, a2, h2); s = _sq(xp, p); den = s + D * D   # |z₁z₂|² = |p|²/D²（ノルムが掛け算で合成されない代数）
     return _cat(xp, [2 * D * p / den, (s - D * D) / den])
 
 
 def lift_add(L1, L2):
     """lift(z₁ + z₂) を Lift の座標のまま（どの成分数でも）。向きの交差項 d = ⟨a₁, a₂⟩ が入る。"""
     (a1, h1), (a2, h2) = _split(L1), _split(L2); xp = _xp(L1)
-    d = _dot(xp, a1, a2)
-    Q = 3 - h1 - h2 - h1 * h2 + 2 * d
-    return _cat(xp, [2 * ((1 - h2) * a1 + (1 - h1) * a2) / Q, (1 + h1 + h2 - 3 * h1 * h2 + 2 * d) / Q])
+    d = _dot(xp, a1, a2); m1, m2, p1, p2 = _om(xp, a1, h1), _om(xp, a2, h2), _op(xp, a1, h1), _op(xp, a2, h2)
+    Q = p1 * m2 + p2 * m1 + m1 * m2 + 2 * d                          # = 3 − h₁ − h₂ − h₁h₂ + 2d（引き算は 2d の打ち消しだけ）
+    return _cat(xp, [2 * (m2 * a1 + m1 * a2) / Q, (p1 * m2 + p2 * m1 - m1 * m2 + 2 * d) / Q])
 
 
 def lift_conj(L):

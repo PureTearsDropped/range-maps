@@ -80,7 +80,26 @@ All but `recip` are rational functions that stay in [−1, 1) and are infinitely
 there. Why this map: requiring t(1/n) = −t(n) and n₁n₂ ↦ t₁ ⊕ t₂ leaves
 t = (n^k − 1)/(n^k + 1); smoothness at n = 0 needs a positive integer k, and k = 1 is the simplest.
 Only subtraction is missing: with + and × of non-negative numbers every function is increasing in
-each input. Values close to 1 round to 1 in floating point (the end is approached, not reached).
+each input.
+
+**Finite precision.** Near ±1 the float spacing is constant, so t rounds to 1 for n ≳ 10⁷ in
+float32 (≳ 10¹⁵ in float64): overflow is traded for loss of precision at the ends. Keeping the pair
+P = (a, b) = (1 − t, 1 + t) = (2/(n + 1), 2n/(n + 1)) (a + b = 2, n = b/a) holds large n as a small a
+and small n as a small b, at full relative precision. Its operations use only products and sums of
+positive numbers — no subtraction, no cancellation:
+
+| on n | on the pair |
+| --- | --- |
+| n₁·n₂ | `pmul`: (2a₁a₂, 2b₁b₂)/(a₁a₂ + b₁b₂) |
+| n₁ + n₂ | `padd`: (2a₁a₂, 2(a₁b₂ + a₂b₁))/(a₁a₂ + a₁b₂ + a₂b₁) |
+| n^k | `ppow`: (2aᵏ, 2bᵏ)/(aᵏ + bᵏ) |
+| 1/n | `precip`: (b, a) — 0 and ∞ are both representable |
+
+Multiplying by 10 forty times in float32 reads back 10⁴⁰ exactly (beyond float32's maximum, 3.4e38),
+while t alone has rounded to 1 by 10¹⁰. What remains: a relative error ε per operation (it
+accumulates), the collapse onto an end once a or b underflows (float32 ≈ 10^±38 with subnormals
+down to 10^±45; float64 ≈ 10^±308), genuine cancellation where the problem itself cancels, and
+∞ × 0 (a = 0 times b = 0), which is 0/0 because it is undetermined.
 
 ## 4. Hypercomplex values (`hyper`)
 
@@ -95,7 +114,15 @@ of n = |z|² — use |z|², not |z|, which is not differentiable at 0. z = 0 →
 reached), |z| = 1 → equator, ∞ → north pole (never reached). a carries the direction and vanishes
 at both poles, where the direction is undefined. Rational in z: bounded, lossless and infinitely
 differentiable everywhere. `unlift(L) = a/(1 − h)` (north pole read as 0 with `lift_outside` = 1).
-Computed through w = 1/(½|z|² + ½), so no NaN even when |z|² overflows.
+
+**Finite precision.** Near the north pole h rounds to 1 (float32: |z| ≈ 10⁴), but a ≈ 2z/|z|² keeps
+the size at full relative precision, and |a|² + h² = 1 gives 1 − h = |a|²/(1 + h) without
+subtraction. `lift` and `unlift` never form |z|² (for |z| > 1 they work with u = z/|z| and q = 1/|z|,
+measuring |z| after dividing by the largest component), so in float32 they round-trip from 10⁻³⁰ to
+10³⁸, and a chain of ordinary-form products keeps the size up to there (30 products of size-10
+quaternions read back 10³⁰ with relative error 1e-7, while h is exactly 1). `lift_add` and the
+general `lift_mul` build 1 − h from |a|², so in float32 they are exact up to |z| ≈ 10¹³ (relative
+error 1e-7; 1e-3 at 10¹⁴; they break at 10¹⁵) — about 10¹⁰⁰ in float64.
 
 Operations that stay on the sphere, without leaving the lifted coordinates:
 
@@ -156,10 +183,10 @@ Other ways to carry a direction, for comparison:
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 19 checks
+python tests/test_range_maps.py   # 20 checks (incl. float32 range)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
-python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t
+python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
 python examples/ex4_polar.py      # complex plane into the disk / annulus
 python examples/ex5_lift.py       # lift; products/sums in lifted coordinates; cross term; a sedenion zero divisor
 ```
@@ -189,7 +216,10 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
 2. **座標**（n → 読む区間）: 既定は `Tanh` の t。ほかに確率・半角・ケーリー（単位円）・arctan・ネイピア (1, e)。どれも x = log n の別の座標で、
    `convert` で相互に写せる（基準 → 基準・端 → 端・合成を保つ同型）。座標の中で n の掛け算が閉じるのは tanh・確率・半角・ケーリー。
 3. **t の上の演算** `ops`: 掛け算 ⊕ = (t₁ + t₂)/(1 + t₁t₂)、足し算 ⊞ = (1 + t₁ + t₂ − 3t₁t₂)/(3 − t₁ − t₂ − t₁t₂)、べき（正の整数）、
-   定数倍・定数足し。逆数 −t だけは始まりと終わりを入れ替えるので [−1, 1) の外に出る。「1/n で符号が反転」「掛け算が ⊕ に閉じる」を満たすのは
+   定数倍・定数足し。逆数 −t だけは始まりと終わりを入れ替えるので [−1, 1) の外に出る。
+   有限精度: t は ±1 の近くで丸まる（float32 で n ≳ 10⁷）。補助座標の対 (a, b) = (1 − t, 1 + t)（n = b/a）で持つと、大きな n は小さな a、小さな n は
+   小さな b として相対精度のまま持て、積 `pmul`・和 `padd`・べき `ppow` は正の数の掛け算と足し算だけ（引き算なし）。float32 で 10 を 40 回掛けても
+   10⁴⁰ を正しく読み戻す（t だけなら 10¹⁰ で 1 に丸まる）。残るのは演算ごとの相対誤差・表せる範囲の外での端へのつぶれ・問題自体の打ち消し・∞ × 0。「1/n で符号が反転」「掛け算が ⊕ に閉じる」を満たすのは
    (n^k − 1)/(n^k + 1) で、n = 0 でも滑らかなのは k が正の整数のとき（いちばん素直なのが k = 1）。足りないのは引き算だけ。
 4. **多元数** `hyper`: ケイリー＝ディクソンの積 `cd_prod`（段ごとの符号 γ, total-arith-cuda と同じ規約・依存なし）。
    `lift(z) = (2z/(1 + |z|²), (|z|² − 1)/(|z|² + 1))` は A+1 次元の単位球へ。高さ h は n = |z|² の t（|z| ではなく |z|²: |z| は原点で微分できない）、
@@ -200,6 +230,8 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    共役・符号反転・逆元（逆元は始まりと終わりを入れ替える）。大きさの部分は順番にも括り方にもよらず、向きの部分が両方を持つ。
    「掛けてから定数を足す」層は全部 球の上で計算でき、どの途中の値も勾配も有界（クリップなし）。ただし計算する関数は「代数で計算して最後に lift」と同じで、
    変わるのは途中が有界になることで、表せる関数ではない。
+   有限精度: 北極の近くで h は 1 に丸まるが、横 a が大きさを持ち、1 − h = |a|²/(1 + h) で引き算なしに出せる。lift・unlift は |z|² を作らないので
+   float32 で 10⁻³⁰〜10³⁸ を往復し、普通の型の積を重ねてもそこまで大きさを保つ。和と一般形の積は float32 で |z| ≲ 10¹³ まで正確。
    比べのため: `polar_tanh` は掛ける数が [−1, 1) だが出力は有界でない、`polar_g` は有界だが原点で微分できない、`Stereo` は向きだけを立体射影の座標で持つ（lift と同じ球）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。

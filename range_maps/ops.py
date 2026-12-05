@@ -14,6 +14,16 @@
 
   どれも [−1, 1) の中で閉じた有理式（逆数を除く）で、クリップも正規化もいらない。numpy と torch のどちらでも動く。
   t を逆に n に戻すのは n = (1 + t)/(1 − t)（t = 1 は ∞ で、a/0 = 0 の規約で 0 と読まない — 届かない点なので呼ばない）。
+
+  有限精度: t は 1 と −1 の近くで浮動小数点の間隔が一定なので、float32 では n ≳ 10⁷（float64 では ≳ 10¹⁵）で 1 に丸まる。
+  補助座標の対 P = (a, b) = (1 − t, 1 + t) = (2/(n + 1), 2n/(n + 1))（a + b = 2, n = b/a）で持つと、大きな n は小さな a、小さな n は
+  小さな b として相対精度のまま持てる（float32 で 10^±38 まで, その先は非正規数で精度が落ち 10^±45 で a = 0 か b = 0 = 端そのもの）。
+  対の演算は正の数の掛け算と足し算だけで、引き算（桁落ち）がない:
+      pmul   (2a₁a₂, 2b₁b₂)/(a₁a₂ + b₁b₂)                         n₁·n₂
+      padd   (2a₁a₂, 2(a₁b₂ + a₂b₁))/(a₁a₂ + a₁b₂ + a₂b₁)            n₁ + n₂
+      ppow   (2aᵏ, 2bᵏ)/(aᵏ + bᵏ)                                  n^k（k は正の整数）
+      precip (b, a)                                                1/n（0 と ∞ も入れ替わるだけで表せる）
+  残る誤差は演算ごとの相対誤差 ε（積み重なる）と、表せる範囲の外での端へのつぶれ。a = 0 と b = 0 を掛ける（∞ × 0）は 0/0（数学的にも決まらない）。
 """
 from ._backend import _xp
 
@@ -59,3 +69,50 @@ def scale(t, c):
 def shift(t, c):
     """n + c（c ≥ 0 の定数を足す）。"""
     return boxplus(t, t_of_n(c))
+
+
+# ---------------------------------------------------------------- 補助座標の対 P = (a, b) = (1 − t, 1 + t)（最後の軸が 2）
+def _pair(xp, a, b):
+    return xp.stack([a, b], -1)
+
+
+def pair_of_n(n):
+    """n → (2/(n + 1), 2n/(n + 1))。n ≥ 1 では b = 2/(1 + 1/n) として ∞ も (0, 2) に。"""
+    xp = _xp(n); big = n >= 1; ns = xp.where(big, n, xp.ones_like(n))
+    a = 2 / (n + 1)
+    b = xp.where(big, 2 / (1 + 1 / ns), 2 * n / (n + 1))
+    return _pair(xp, a, b)
+
+
+def pair_of_t(t):
+    xp = _xp(t); return _pair(xp, 1 - t, 1 + t)
+
+
+def t_of_pair(P):
+    return (P[..., 1] - P[..., 0]) / (P[..., 0] + P[..., 1])
+
+
+def logn_of_pair(P):
+    """log n = log b − log a（a = 0 で +∞、b = 0 で −∞）。"""
+    xp = _xp(P); return xp.log(P[..., 1]) - xp.log(P[..., 0])
+
+
+def pmul(P1, P2):
+    xp = _xp(P1); a, b = P1[..., 0] * P2[..., 0], P1[..., 1] * P2[..., 1]; s = a + b
+    return _pair(xp, 2 * a / s, 2 * b / s)
+
+
+def padd(P1, P2):
+    xp = _xp(P1); a = P1[..., 0] * P2[..., 0]; b = P1[..., 0] * P2[..., 1] + P2[..., 0] * P1[..., 1]; s = a + b
+    return _pair(xp, 2 * a / s, 2 * b / s)
+
+
+def ppow(P, k):
+    if int(k) != k or k < 1:
+        raise ValueError('k は正の整数')
+    xp = _xp(P); a, b = P[..., 0] ** int(k), P[..., 1] ** int(k); s = a + b
+    return _pair(xp, 2 * a / s, 2 * b / s)
+
+
+def precip(P):
+    xp = _xp(P); return _pair(xp, P[..., 1], P[..., 0])

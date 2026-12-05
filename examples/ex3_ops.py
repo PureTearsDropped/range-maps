@@ -15,3 +15,11 @@ print('逆数 1/n = −t:', np.round(rm.recip(t1), 6), '  ← 始まり −1 が
 print('三つの点: −1 ⊕ t = −1（0 は掛けると吸い込む）:', rm.oplus(-1.0, 0.4), '  −1 ⊞ t = t（0 は足し算の単位元）:', rm.boxplus(-1.0, 0.4),
       '  0 ⊕ t = t（1 は掛け算の単位元）:', rm.oplus(0.0, 0.4))
 print('掛けて足す（Π の後に +c）も [−1, 1) から出ない: shift(t₁ ⊕ t₂, 0.5) =', np.round(rm.shift(rm.oplus(t1, t2), 0.5), 6))
+
+print('\nfloat32 で 10 を k 回掛ける: t（⊕）と補助座標の対 (a, b) = (1 − t, 1 + t)（pmul）から読み戻した log₁₀ n')
+f = np.float32; t, P = f(0), rm.pair_of_n(np.array(1.0, dtype=f)); t10, P10 = f(9 / 11), rm.pair_of_n(np.array(10.0, dtype=f))
+for k in range(1, 41):
+    t = rm.oplus(t, t10); P = rm.pmul(P, P10)
+    if k in (1, 6, 8, 10, 20, 38, 40):
+        lt = np.log10((1 + float(t)) / (1 - float(t))) if t < 1 else float('inf')
+        print(f'  k = {k:2d}   t = {t:.8f}   t から {lt:8.4f}   対から {float(rm.logn_of_pair(P.astype(np.float64))) / np.log(10):8.4f}')
