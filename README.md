@@ -452,7 +452,7 @@ the formulas (ratios of the same end, sums landing near the reference) with erro
 Sum3-like compensated addition, subnormals and float16 handled, and the two operands' scales set
 together.
 
-To cite, see [CITATION.cff](CITATION.cff): DOI [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182) for all versions (always the latest), [10.5281/zenodo.24858738](https://doi.org/10.5281/zenodo.24858738) for 1.1.0, [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183) for 1.0.0.
+To cite, see [CITATION.cff](CITATION.cff): DOI [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182) for all versions (always the latest), [10.5281/zenodo.24863383](https://doi.org/10.5281/zenodo.24863383) for 1.2.0, [10.5281/zenodo.24858738](https://doi.org/10.5281/zenodo.24858738) for 1.1.0, [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183) for 1.0.0.
 
 ---
 
@@ -560,7 +560,7 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。
 
 1.0.0 が最初の公開版です。0.8.0 でこの流れに沿って整理し（`faces`・`targets`・`direction` と行の f・g を廃止、`Positive` は 0 を始まりとする `NonNegative` に）、
-1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。1.1.0 で並列の和・演算の真偽値としての読み・符号つき基底の真偽値ベクトル（`signed`: ケイリー＝ディクソン・任意の群やループ・学習する構造定数・負の係数の実代数の積を箱の中で, 大きさと向きを分けた形の積, 表の法則, 滑らかな符号の分け方）を足しました。1.2.0 で 3 領域の形（`tri`: 始まり・基準・終わりのうち最も近い点からの符号つきのずれ, 三つの点すべての近くで相対精度）とその射影版（`triproj`: t = r + u/v, 演算に割り算を使わない）を足し、精度の修正（べきを全域 tanh(k·atanh t) に・対の和とべきを縮めてから・同じ端どうしの比や基準に近い和の打ち消しを式の中で済ませ誤差なしの積と Sum3 相当の補正つきの和で・非正規数と float16・二つの数の倍率をまとめて決める）を入れました。引用は [CITATION.cff](CITATION.cff) を見てください（全部の版の DOI: [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182)、1.1.0 の DOI: [10.5281/zenodo.24858738](https://doi.org/10.5281/zenodo.24858738)、1.0.0 の DOI: [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183)）。
+1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。1.1.0 で並列の和・演算の真偽値としての読み・符号つき基底の真偽値ベクトル（`signed`: ケイリー＝ディクソン・任意の群やループ・学習する構造定数・負の係数の実代数の積を箱の中で, 大きさと向きを分けた形の積, 表の法則, 滑らかな符号の分け方）を足しました。1.2.0 で 3 領域の形（`tri`: 始まり・基準・終わりのうち最も近い点からの符号つきのずれ, 三つの点すべての近くで相対精度）とその射影版（`triproj`: t = r + u/v, 演算に割り算を使わない）を足し、精度の修正（べきを全域 tanh(k·atanh t) に・対の和とべきを縮めてから・同じ端どうしの比や基準に近い和の打ち消しを式の中で済ませ誤差なしの積と Sum3 相当の補正つきの和で・非正規数と float16・二つの数の倍率をまとめて決める）を入れました。引用は [CITATION.cff](CITATION.cff) を見てください（全部の版の DOI: [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182)、1.2.0 の DOI: [10.5281/zenodo.24863383](https://doi.org/10.5281/zenodo.24863383)、1.1.0 の DOI: [10.5281/zenodo.24858738](https://doi.org/10.5281/zenodo.24858738)、1.0.0 の DOI: [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183)）。
 
 ## License
 
