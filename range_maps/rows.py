@@ -43,6 +43,11 @@ class RangeMap:
         a = _where(xp, ln >= 0, lo, hi); b = _where(xp, ln >= 0, hi, lo)
         return xp.stack([_floor_tiny(a), b], -1)
 
+    def tri(self, x):
+        """3 領域の形 (s, r)（range_maps.tri）を log n から直接（t を通さない）。"""
+        from .tri import tri_of_logn
+        return tri_of_logn(self.logn(x))
+
     def inverse_t(self, t):
         return self.x_of_logn(_T.inverse(t))
 
@@ -86,6 +91,9 @@ class NonNegative(RangeMap):
         xp = _xp(x); return _clip(xp, x, lo=0.0) / self.c
     def t(self, x): return t_of_n(self.n(x))                              # 0 で正確に −1（log を通さない）
     def pair(self, x): return pair_of_n(self.n(x))                        # 0 でちょうど (2, 0)
+    def tri(self, x):                                                      # n から直接（0 でちょうど始まり (0, −1)）
+        from .tri import tri_of_n
+        return tri_of_n(self.n(x))
     def logn(self, x):
         xp = _xp(x); return xp.log(_clip(xp, x, lo=1e-300) / self.c)
     def x_of_logn(self, ln): return self.c * _xp(ln).exp(ln)
@@ -98,6 +106,11 @@ class Probability(RangeMap):
     def t(self, p): return _below(2 * p - 1)                              # t = 2p − 1（閉じた式; p = 1 も 1 の一つ手前）
     def pair(self, p):                                                     # (1 − t, 1 + t) = (2(1 − p), 2p) はちょうど; p = 1 は a を最小の正の数に
         xp = _xp(p); q = _clip(xp, p, 0.0, 1.0); return xp.stack([_floor_tiny(2 * (1 - q)), 2 * q], -1)
+    def tri(self, p):                                                      # 1 − t = 2(1 − p)・1 + t = 2p・t = 2p − 1 を p から直接
+        from . import tri as T
+        xp = _xp(p); q = _clip(xp, p, 0.0, 1.0); e = T.EDGE; hi, lo = 2 * q - 1 >= e, 2 * q - 1 <= -e
+        s = xp.where(hi, _floor_tiny(2 * (1 - q)), xp.where(lo, 2 * q, 2 * q - 1))
+        return s, T._region(xp, hi, lo)
     def logn(self, p):
         xp = _xp(p); q = _clip(xp, p, 1e-300, 1 - 1e-16); return xp.log(q) - xp.log1p(-q)
     def x_of_logn(self, ln):

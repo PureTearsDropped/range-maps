@@ -824,6 +824,41 @@ def test_pair_scaling_and_dtype():
     assert all(np.asarray(o).dtype == f for o in outs), [np.asarray(o).dtype for o in outs]
 
 
+
+def test_tri():
+    """3 領域の形: 三つの点すべての近くで相対精度・変換の往復・演算（積・和・比・並列・べき・逆数）・0 と終わりの約束・型・torch。"""
+    for dt in (np.float32, np.float64):
+        k = 30 if dt == np.float32 else 300; d = dt(10.0 ** -k)
+        for t, r0 in ((d, 0), (-d, 0)):                                                     # 基準の近く: 対は 1 ± t が 1 に丸まり失うが、3 領域は残る
+            T = rm.tri_of_t(np.array([t], dtype=dt)); assert T[1][0] == r0 and T[0][0] == t and rm.t_of_pair(rm.pair_of_t(np.array([t], dtype=dt)))[0] == 0
+        T = rm.tri_of_n(np.array([0, 10.0 ** -k, 1, 10.0 ** k, np.inf], dtype=dt))
+        assert list(T[1]) == [-1, -1, 0, 1, 1] and T[0][0] == 0 and abs(T[0][1] / (2 * d) - 1) < 1e-6 and abs(T[0][3] / (2 * d) - 1) < 1e-6 and 0 < T[0][4]
+        assert T[0].dtype == dt
+    x = np.concatenate([np.linspace(-0.999, 0.999, 201), [-1.0, 1e-30, -1e-30]])
+    assert np.allclose(rm.t_of_tri(rm.tri_of_t(x)), np.minimum(x, np.nextafter(1.0, 0)), rtol=0, atol=0)   # t → 3 領域 → t はちょうど
+    A = rm.tri_of_n(np.array([1e200, 1e-200, 2.0, 0.0, 5.0, 1 + 1e-13])); B = rm.tri_of_n(np.array([1e200, 1e200, 0.5, 7.0, 0.0, 1 - 1e-13]))
+    L = rm.logn_of_tri
+    assert np.allclose(L(rm.tri_add(A, B))[:5], np.log([2e200, 1e200, 2.5, 7.0, 5.0]))
+    assert np.allclose(L(rm.tri_mul(A, B))[1:3], 0, atol=1e-15) and rm.tri_mul(A, B)[0][3] == 0 and rm.tri_mul(A, B)[1][3] == -1   # 0 × 7 = 0
+    D = rm.tri_div(A, B); assert abs(L(D)[0]) < 1e-12 and np.isclose(L(D)[2], np.log(4)) and D[0][4] == 0 and D[1][4] == -1   # 5/0 = 0（擬似逆）
+    assert abs(L(D)[5] / 2e-13 - 1) < 2e-3                                                  # (1 + 10⁻¹³)/(1 − 10⁻¹³): 基準の近くを相対精度で
+    S = rm.tri_add(rm.tri_of_n(np.array([1e-200])), rm.tri_of_n(np.array([1.0]))); assert S[1][0] == 0 and abs(S[0][0] / 5e-201 - 1) < 1e-12   # 始まりの近く + 基準: 小さな s を消さない
+    P = rm.tri_parallel(A, B); assert np.allclose(L(P)[:3], np.log([5e199, 1e-200 * 1e200 / (1e-200 + 1e200), 0.4])) and P[0][3] == 0
+    assert np.allclose(L(rm.tri_pow(rm.tri_of_n(np.array([1e100, 0.5, 1 + 1e-13])), 3)), [690.7755278982137, np.log(0.125), 3e-13], rtol=1e-6)
+    R = rm.tri_recip(A); assert np.array_equal(rm.tri_recip(R)[0], A[0]) and np.array_equal(rm.tri_recip(R)[1], A[1])          # 逆数は正確（2 回で戻る）
+    assert rm.tri_recip(rm.tri_of_n(np.array([0.0])))[0][0] == 0                            # 0 の逆数は 0
+    m = rm.NonNegative(c=1.0); assert m.tri(np.array([0.0]))[1][0] == -1 and m.tri(np.array([0.0]))[0][0] == 0
+    Tp = rm.Probability().tri(np.array([0.0, 0.1, 0.5, 0.9, 1.0])); assert list(Tp[1]) == [-1, -1, 0, 1, 1] and np.allclose(Tp[0][:4], [0, 0.2, 0, 0.2]) and Tp[0][4] > 0
+    Tr = rm.RealLine(c=0.0, s=1.0).tri(np.array([-3000.0, 0.0, 3000.0])); assert list(Tr[1]) == [-1, 0, 1] and Tr[0][2] > 0
+    try:
+        import torch
+    except ImportError:
+        return
+    s = torch.tensor([0.3, -1e-20, 0.2, 0.4], dtype=torch.float64, requires_grad=True); r = torch.tensor([1, 0, -1, 0], dtype=torch.int8)
+    out = rm.tri_mul((s, r), (s.flip(0), r.flip(0)))[0].sum() + rm.tri_add((s, r), (s, r))[0].sum() + rm.tri_pow((s, r), 3)[0].sum()
+    out.backward(); assert torch.isfinite(s.grad).all()
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:
