@@ -370,6 +370,18 @@ and a result in the middle is taken from the t formulas or, for opposite ends, f
 Conversions: `tri_of_t`, `t_of_tri`, `tri_of_n`, `n_of_tri`, `tri_of_logn`, `logn_of_tri`,
 `tri_of_pair`, `pair_of_tri`, and `row.tri(x)` for every row.
 
+### Projective three-region form (`triproj`)
+
+t = r + u/v keeps the offset of the three-region form as a ratio, so the operations need no division:
+v is kept in [½, 1) by powers of two (an exponent shift, no rounding), each number gives its pair
+(1 − t, 1 + t) up to the common factor 1/v as (|u|, 2v − |u|) at the ends and (v − u, v + u) in the
+middle (no cancellation since |u| ≤ v/2), and the region of a result is decided by comparing B with
+3A. `tp_mul`, `tp_add`, `tp_div`, `tp_parallel`, `tp_pow` (square-and-multiply) and `tp_recip`
+((u, v, r) → (−u, v, −r)) use only products, sums, comparisons and exponent shifts; one division is
+needed only to read a value out (`tri_of_tp`, `t_of_tp`). Measured against 1000-digit arithmetic the
+error stays within 2.5 times the error that rounding the inputs and the result already causes, in
+every pair of regions, in float32 and float64.
+
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
 
 - `PolarMap(row, chart)` maps z = r·e^{iθ} to chart(row(r))·e^{iθ}: the magnitude is mapped, the
@@ -395,7 +407,7 @@ Conversions: `tri_of_t`, `t_of_tri`, `tri_of_n`, `n_of_tri`, `tri_of_logn`, `log
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 39 checks (incl. float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
+python tests/test_range_maps.py   # 40 checks (incl. float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -508,6 +520,10 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    （t = 10⁻²⁰ が 0 に戻る）。3 領域なら始まり・基準・終わりのどの近くも相対精度（float64 で距離 10⁻³⁰⁰ まで）。境界 ±½ は 1 − t が正確になる所（Sterbenz）で、
    領域を行き来しても丸めが入らない（n では 3 と ⅓）。±0.3・±0.7 と 1000 桁の計算で比べると、演算の精度は同じ（入力と結果の丸めで避けられない誤差の 1.5 倍以内）で、t → 3 領域 → t がちょうど戻ることと最も近い点からの距離の精度の両方を満たすのは ±½ だけ。演算 `tri_mul`・`tri_div`・`tri_add`・`tri_parallel`・`tri_pow`・`tri_recip`: 逆数 (−s, −r) は正確
    （0 は 0 のまま）、並列は逆数の双対。積・和・べきは大きいほうが 1 の対で正の数の積と和だけ、真ん中の結果は t の式か反対の端どうしの比 (B − A)/(A + B)。行は `row.tri(x)`。
+   **射影化した 3 領域の形** `triproj`（ユーザ案）: t = r + u/v として 3 領域のずれを比のまま持ち、演算に割り算を使わない。v は 2 のべきで [½, 1) に割り直す（指数をずらすだけ）。
+   対は共通因子 1/v を払った (|u|, 2v − |u|)・(v − u, v + u)、結果の領域は B と 3A の比較だけで決める。`tp_mul`・`tp_add`・`tp_div`・`tp_parallel`・`tp_pow`（2 進のべき乗）・
+   `tp_recip`（(u, v, r) → (−u, v, −r)）は積・和・比較・指数のずらしだけで、割り算は読み出し（`tri_of_tp`・`t_of_tp`）の 1 回だけ。1000 桁の計算と比べ、どの領域の組でも
+   入力と結果の丸めで避けられない誤差の 2.5 倍以内（float32・float64）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。

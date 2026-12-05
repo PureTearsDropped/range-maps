@@ -9,10 +9,11 @@
         proj     射影座標 z = w/s（内部の計算を有界に; 2 段の割り直し; Lift へ割り算なし; 指数つきで float の範囲の外へも）
         signed   符号つき基底の真偽値ベクトル（多元数の積を持ち [−1, 1) の箱から出ない半環代数, 大きさ = 総量と向き = 配分に分かれる）
         tri      3 領域の形（三つの点のうち最も近い点からの距離 ＋ 領域の印; 始まり・基準・終わりの近くすべてで相対精度）
+        triproj  射影化した 3 領域の形 t = r + u/v（3 領域の精度のまま演算に割り算を使わない）
         polar / quad   複素数・分解型・二次代数の極形式の行
   道具  choose（行の選び方・端の推定）, relators（自己関係・共役・はみ出し）
 """
-from . import rows, charts, ops, hyper, proj, calculus, signed, tri, polar, quad, choose, relators
+from . import rows, charts, ops, hyper, proj, calculus, signed, tri, triproj, polar, quad, choose, relators
 from .rows import RangeMap, RealLine, NonNegative, Probability, Interval, EmpiricalCDF, TailCDF, gpd_pwm
 from .charts import (Chart, Tanh, HalfAngle, Cayley, Arctan, Napier, NapierG, convert, LOG2,
                      g_of_logn, logn_of_g, dg_dlogn)
@@ -24,6 +25,7 @@ from .hyper import (NORMED, cd_prod, cd_conj, basis_squares, lift, lift_height, 
 from .signed import signed_table, table_of, table_tensor, table_signed, table_laws, sv_of, sv_value, sv_mul, sv_add, sv_neg, sv_conj, sv_one, sv_size, sv_split, sv_factor, sv_mul_f, sv_unfactor
 from .tri import (tri_of_t, t_of_tri, tri_of_n, n_of_tri, tri_of_logn, logn_of_tri, tri_of_pair, pair_of_tri,
                   tri_mul, tri_div, tri_add, tri_parallel, tri_pow, tri_recip)
+from .triproj import tp_of_tri, tri_of_tp, t_of_tp, tp_of_t, tp_of_n, tp_mul, tp_add, tp_recip, tp_div, tp_parallel, tp_pow
 from .calculus import log_deriv_t, product_integral_t, log_deriv, ordered_exp
 from .polar import PolarMap, SplitPolarMap, split_mul
 from .quad import QuadPolarMap

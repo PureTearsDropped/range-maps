@@ -874,6 +874,38 @@ def test_tri():
     (rm.padd(Q, Q).sum() + rm.pparallel(Q.flip(-1), Q.flip(-1)).sum() + rm.ppow(Q, 5).sum()).backward(); assert torch.isfinite(q.grad).all()
 
 
+
+def test_triproj():
+    """射影化した 3 領域の形 t = r + u/v: 3 領域の形と同じ値・0 の吸い込み・逆数・終わりに届かない・型・torch の勾配。"""
+    R = np.random.default_rng(10)
+    for dt in (np.float32, np.float64):
+        lim = 30 if dt == np.float32 else 290
+        L = np.concatenate([R.uniform(-3, 3, 200), R.choice([-1, 1], 200) * 10.0 ** -R.uniform(0, lim, 200), R.choice([-1, 1], 200) * 10 ** R.uniform(0.2, np.log10(lim * 2.3), 200)]).astype(dt)
+        X, Y = rm.tri_of_logn(L), rm.tri_of_logn(L[::-1].copy()); PX, PY = rm.tp_of_tri(X), rm.tp_of_tri(Y)
+        for ft, fp in ((rm.tri_mul, rm.tp_mul), (rm.tri_add, rm.tp_add), (rm.tri_div, rm.tp_div), (rm.tri_parallel, rm.tp_parallel)):
+            a, b = ft(X, Y), rm.tri_of_tp(fp(PX, PY))
+            same = a[1] == b[1]; assert same.mean() > 0.99
+            rel = np.abs(a[0] - b[0])[same] / np.maximum(np.abs(a[0][same]), np.finfo(dt).tiny)
+            assert np.quantile(rel, 0.99) < 20 * np.finfo(dt).eps, (fp.__name__, dt)
+            assert b[0].dtype == dt and not np.isnan(b[0]).any() and np.all(rm.t_of_tri(b) < 1)
+        a, b = rm.tri_pow(X, 5), rm.tri_of_tp(rm.tp_pow(PX, 5)); same = a[1] == b[1]
+        assert same.mean() > 0.99 and np.quantile(np.abs(a[0] - b[0])[same] / np.maximum(np.abs(a[0][same]), np.finfo(dt).tiny), 0.99) < 50 * np.finfo(dt).eps
+        u = np.nextafter(dt(0), dt(1)); zero = rm.tp_of_n(np.array([0], dtype=dt)); end = rm.tp_of_n(np.array([np.inf], dtype=dt))
+        for P in (rm.tp_mul(end, zero), rm.tp_mul(zero, end), rm.tp_div(end, zero)):
+            assert P[0][0] == 0 and P[2][0] == -1                                           # 0 は吸い込む・0 で割ると 0
+        assert end[2][0] == 1 and end[0][0] < 0                                            # ∞ も終わりの一つ手前
+        Rc = rm.tp_recip(rm.tp_recip(PX)); assert np.array_equal(Rc[0], PX[0]) and np.array_equal(Rc[2], PX[2])
+    assert abs(rm.tri_of_tp(rm.tp_add(rm.tp_of_n(np.array([1e-200])), rm.tp_of_n(np.array([1.0]))))[0][0] / 5e-201 - 1) < 1e-12
+    try:
+        import torch
+    except ImportError:
+        return
+    s = torch.tensor([-0.3, -1e-20, 0.2, 0.4, -1e-200], dtype=torch.float64, requires_grad=True); r = torch.tensor([1, 0, -1, 0, 1], dtype=torch.int8)
+    P = (s, torch.ones_like(s), r); Q = (s.flip(0), torch.ones_like(s), r.flip(0))
+    out = sum(rm.t_of_tp(f(P, Q)).sum() for f in (rm.tp_mul, rm.tp_add, rm.tp_div, rm.tp_parallel)) + rm.t_of_tp(rm.tp_pow(P, 3)).sum()
+    out.backward(); assert torch.isfinite(s.grad).all()
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:
