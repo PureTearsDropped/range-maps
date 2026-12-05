@@ -1,10 +1,11 @@
 # ⚠️ 生成AI使用・要検証 / AI-assisted; verify.
-"""3 領域の形 — 三つの点（始まり −1・基準 0・終わり 1）のうち最も近い点からの距離を持つ。
+"""3 領域の形 — 三つの点（始まり −1・基準 0・終わり 1）のうち最も近い点 r からの符号つきのずれ s = t − r を持つ。
 
-      領域 r    範囲（t）          範囲（n）         持つ値 s           t に戻す
-      +1       t ≥ ½             n ≥ 3            1 − t ∈ (0, ½]     1 − s
-       0       |t| < ½           ⅓ < n < 3        t ∈ (−½, ½)        s
-      −1       t ≤ −½            n ≤ ⅓            1 + t ∈ [0, ½]     s − 1
+      領域 r    範囲（t）          範囲（n）         持つ値 s = t − r
+      +1       t ≥ ½             n ≥ 3            t − 1 ∈ [−½, 0)
+       0       |t| < ½           ⅓ < n < 3        t ∈ (−½, ½)
+      −1       t ≤ −½            n ≤ ⅓            t + 1 ∈ [0, ½]
+  戻すのはどの領域でも t = r + s、逆数はどの領域でも (s, r) → (−s, −r)（0 は 0 のまま）、s を増やすと t も増える（dt/ds = 1, 境目で勾配の向きが反転しない）。
 
   s の絶対値はいつも ½ 以下で、浮動小数点が 0 の近くで持つ細かさを三つの点すべてで使える: t のままだと端の近くは絶対精度だけ、
   補助座標の対 (1 − t, 1 + t) だと基準の近くで 1 ± t が 1 に丸まり失う（t = 10⁻²⁰ が 0 になる）。3 領域なら三つとも相対精度。
@@ -15,9 +16,9 @@
   ±0.7 は真ん中が広がって端に近い値を t で持つため、最も近い点からの距離の精度が少し落ちる（float32 で 0.48 → 0.80 eps）。±½ が両方を満たす。
 
   形は組 (s, r)（s は浮動小数点, r は int8 で −1・0・1）。始まり（0）は (0, −1) でちょうど表せて届く、終わり（∞）は s を
-  0 より大きい最小の数で止めて届かない。演算:
+  0 より小さい最大の数（−最小の正の数）で止めて届かない。演算:
       tri_mul / tri_div / tri_add / tri_parallel / tri_pow / tri_recip
-  逆数は印の入れ替え（+1 ↔ −1）と真ん中の符号反転だけで正確（0 の逆数は 0 のまま = 擬似逆）。並列の和は逆数の双対。
+  逆数は (s, r) → (−s, −r) だけで正確（0 の逆数は 0 のまま = 擬似逆）。並列の和は逆数の双対。
   積・和・べきは、各数を大きいほうが 1 の対 (a′, b′)（小さいほうを相対精度のまま）にして正の数の積と和だけで計算し、結果の領域を
   決めてから: 端の領域は対から（相対精度）、真ん中は t の式（ops の ⊕・⊞, 入力の t が正確に戻る場合）か反対の端どうしの比 (B − A)/(A + B)。
   変換: tri_of_t / t_of_tri / tri_of_n / n_of_tri / tri_of_logn / logn_of_tri / tri_of_pair / pair_of_tri, 行は row.tri(x)。
@@ -50,26 +51,27 @@ def _f(xp, c, a, b):
 def tri_of_t(t):
     """t → (s, r)。1 − t・1 + t は |t| ≥ ½ で正確。入力の 1 は精度の上限として。"""
     xp = _xp(t); t = _below(t); e = EDGE; hi, lo = t >= e, t <= -e
-    s = _f(xp, hi, _floor_tiny(1 - t), _f(xp, lo, 1 + t, t))
+    s = _f(xp, hi, -_floor_tiny(1 - t), _f(xp, lo, 1 + t, t))                       # 終わりの側は t − 1（0 にしない = 終わりに届かない）
     return s, _region(xp, hi, lo)
 
 
 def t_of_tri(T):
+    """t = r + s（どの領域でも同じ式）。"""
     s, r = T; xp = _xp(s)
-    return _f(xp, r == 1, _below(1 - s), _f(xp, r == -1, s - 1, s))
+    return _below(r.to(s.dtype) + s if xp.__name__ == 'torch' else r.astype(s.dtype) + s)
 
 
 def pair_of_tri(T):
     """(s, r) → 補助座標の対 (1 − t, 1 + t)（真ん中は 1 ± s で基準の近くの精度を失う）。"""
     s, r = T; xp = _xp(s)
-    a = _f(xp, r == 1, s, _f(xp, r == -1, 2 - s, 1 - s)); b = _f(xp, r == 1, 2 - s, _f(xp, r == -1, s, 1 + s))
+    a = _f(xp, r == 1, -s, _f(xp, r == -1, 2 - s, 1 - s)); b = _f(xp, r == 1, 2 + s, _f(xp, r == -1, s, 1 + s))
     return xp.stack([a, b], -1)
 
 
 def tri_of_pair(P):
     xp = _xp(P); a, b = P[..., 0], P[..., 1]; tot = a + b; ok = tot > 0; tot = _f(xp, ok, tot, xp.ones_like(tot))
     K = _K(); hi, lo = b >= K * a, a >= K * b
-    s = _f(xp, hi, _floor_tiny(2 * a / tot), _f(xp, lo, 2 * b / tot, (b - a) / tot))
+    s = _f(xp, hi, -_floor_tiny(2 * a / tot), _f(xp, lo, 2 * b / tot, (b - a) / tot))
     return s, _region(xp, hi, lo)
 
 
@@ -77,7 +79,7 @@ def tri_of_n(n):
     """n ∈ [0, ∞] → (s, r)。端の領域は 2/(n + 1)・2n/(n + 1)（相対精度; ∞ は終わりの一つ手前）、真ん中は (n − 1)/(n + 1)。"""
     xp = _xp(n); K = _K(); hi, lo = n >= K, n <= 1 / K; one = xp.ones_like(n)
     nh, nl, nm = _f(xp, hi, n, K * one), _f(xp, lo, n, xp.zeros_like(n)), _f(xp, hi | lo, one, n)     # 使わない側に ∞ を入れない
-    s = _f(xp, hi, _floor_tiny(2 / (nh + 1)), _f(xp, lo, 2 * nl / (nl + 1), (nm - 1) / (nm + 1)))
+    s = _f(xp, hi, -_floor_tiny(2 / (nh + 1)), _f(xp, lo, 2 * nl / (nl + 1), (nm - 1) / (nm + 1)))
     return s, _region(xp, hi, lo)
 
 
@@ -92,14 +94,14 @@ def tri_of_logn(L):
     xp = _xp(L); lk = math.log(_K()); hi, lo = L >= lk, L <= -lk
     Lh, Ll, Lm = _f(xp, hi, L, lk * xp.ones_like(L)), _f(xp, lo, L, -lk * xp.ones_like(L)), _f(xp, hi | lo, xp.zeros_like(L), L)
     eh, el = xp.exp(-Lh), xp.exp(Ll)
-    s = _f(xp, hi, _floor_tiny(2 * eh / (1 + eh)), _f(xp, lo, 2 * el / (1 + el), xp.tanh(Lm / 2)))
+    s = _f(xp, hi, -_floor_tiny(2 * eh / (1 + eh)), _f(xp, lo, 2 * el / (1 + el), xp.tanh(Lm / 2)))
     return s, _region(xp, hi, lo)
 
 
 def logn_of_tri(T):
-    """(s, r) → log n（真ん中は log1p(s) − log1p(−s), 端は log(2 − s) ∓ log s; 始まりは −∞）。"""
+    """(s, r) → log n（真ん中は log1p(s) − log1p(−s), 端は e = |s| で ±(log e − log(2 − e)); 始まりは −∞）。"""
     s, r = T; xp = _xp(s); hi, lo = r == 1, r == -1; one = xp.ones_like(s)
-    se = _f(xp, hi | lo, s, one); sm = _f(xp, hi | lo, xp.zeros_like(s), s); pos = se > 0
+    se = _f(xp, hi | lo, xp.abs(s), one); sm = _f(xp, hi | lo, xp.zeros_like(s), s); pos = se > 0
     le = xp.log(_f(xp, pos, se, one)) - xp.log(2 - se)
     le = _f(xp, pos, le, -math.inf * one)
     return _f(xp, hi, -le, _f(xp, lo, le, xp.log1p(sm) - xp.log1p(-sm)))
@@ -108,7 +110,7 @@ def logn_of_tri(T):
 def _scaled(T):
     """大きいほうが 1 の対 (a′, b′) = (a, b)/max(a, b)。小さいほうを相対精度のまま（真ん中は (1 − |s|)/(1 + |s|)）。"""
     s, r = T; xp = _xp(s); one = xp.ones_like(s)
-    q = _f(xp, (r == 0) & (s >= 0), (1 - s) / (1 + s), _f(xp, r == 0, (1 + s) / (1 - s), s / (2 - s)))
+    e = xp.abs(s); q = _f(xp, (r == 0) & (s >= 0), (1 - s) / (1 + s), _f(xp, r == 0, (1 + s) / (1 - s), e / (2 - e)))
     a = _f(xp, r == -1, one, _f(xp, (r == 0) & (s < 0), one, q))
     b = _f(xp, r == 1, one, _f(xp, (r == 0) & (s >= 0), one, q))
     return a, b
@@ -117,7 +119,7 @@ def _scaled(T):
 def _from_AB(xp, A, B, mid):
     """n = B/A を (s, r) に。真ん中は渡された mid（打ち消しの起きない式で計算したもの）。"""
     tot = A + B; ok = tot > 0; tot = _f(xp, ok, tot, xp.ones_like(tot)); K = _K(); hi, lo = B >= K * A, A >= K * B
-    s = _f(xp, hi, _floor_tiny(2 * A / tot), _f(xp, lo, 2 * B / tot, mid))
+    s = _f(xp, hi, -_floor_tiny(2 * A / tot), _f(xp, lo, 2 * B / tot, mid))
     return s, _region(xp, hi, lo)
 
 
@@ -155,9 +157,9 @@ def _is_zero(T):
 
 
 def tri_recip(T):
-    """1/n: 印の入れ替えと真ん中の符号反転だけ（正確）。0 の逆数は 0（擬似逆; 始まりのまま）。"""
+    """1/n: どの領域でも (s, r) → (−s, −r)（正確）。0 の逆数は 0（擬似逆; 始まりのまま）。"""
     s, r = T; xp = _xp(s); z = _is_zero(T)
-    return _f(xp, z, s, _f(xp, r == 0, -s, s)), _f(xp, z, r, -r).to(r.dtype) if xp.__name__ == 'torch' else np.where(z, r, -r).astype(np.int8)
+    return _f(xp, z, s, -s), (_f(xp, z, r, -r).to(r.dtype) if xp.__name__ == 'torch' else np.where(z, r, -r).astype(np.int8))
 
 
 def tri_div(X, Y):

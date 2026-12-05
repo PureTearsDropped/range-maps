@@ -343,13 +343,15 @@ one value has many box vectors that differ in the cancelled amount.
 
 ### Three-region form (`tri`)
 
-Keep the distance to the nearest of the three points, plus which point it is:
+Keep the signed offset s = t − r from the nearest of the three points r ∈ {−1, 0, 1}, plus which point it is:
 
-| region r | range of t | range of n | stored s | back to t |
-| --- | --- | --- | --- | --- |
-| +1 | t ≥ ½ | n ≥ 3 | 1 − t ∈ (0, ½] | 1 − s |
-| 0 | \|t\| < ½ | ⅓ < n < 3 | t | s |
-| −1 | t ≤ −½ | n ≤ ⅓ | 1 + t ∈ [0, ½] | s − 1 |
+| region r | range of t | range of n | stored s = t − r |
+| --- | --- | --- | --- |
+| +1 | t ≥ ½ | n ≥ 3 | t − 1 ∈ [−½, 0) |
+| 0 | \|t\| < ½ | ⅓ < n < 3 | t |
+| −1 | t ≤ −½ | n ≤ ⅓ | t + 1 ∈ [0, ½] |
+
+In every region t = r + s, the reciprocal is (s, r) → (−s, −r), and dt/ds = 1 (the gradient never flips at a boundary).
 
 |s| never exceeds ½, so the fine resolution floats have near zero is used at all three points. t
 alone keeps only absolute precision near the ends; the pair (1 − t, 1 + t) loses the reference
@@ -362,8 +364,7 @@ t → three-region → t (±0.3 loses it) and the best precision of the distance
 holds values close to the end as t).
 
 `tri_mul`, `tri_div`, `tri_add`, `tri_parallel`, `tri_pow` and `tri_recip` work on (s, r). The
-reciprocal only swaps the regions and negates the middle, so it is exact (and 0 stays 0); the parallel
-sum is its dual. Products, sums and powers use, for each number, the pair scaled so the larger part is 1,
+reciprocal (−s, −r) is exact (and 0 stays 0); the parallel sum is its dual. Products, sums and powers use, for each number, the pair scaled so the larger part is 1,
 so only products and sums of non-negative numbers appear; the result's region is read from that pair,
 and a result in the middle is taken from the t formulas or, for opposite ends, from (B − A)/(A + B).
 Conversions: `tri_of_t`, `t_of_tri`, `tri_of_n`, `n_of_tri`, `tri_of_logn`, `logn_of_tri`,
@@ -501,10 +502,11 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    限界: 補助座標の対は float の範囲（float64 で 10^±308）で尽きる。その先は `sv_factor(x, log=True)`（大きさを log 総量で, 有界ではないが深い鎖でもあふれない）。
    元の代数の法則は `sv_value` で写した値では必ず成り立つが、箱の中のベクトルでも成り立つとは限らない: 各 (a, b) の行き先が一つの表（ケイリー＝ディクソン — 八元数の交代性も
    箱の中で成り立つ —・群・ループ・係数 0/1 の行列）では保たれ、基底を混ぜた結合的な代数（乱数の基底の 2×2 行列）は箱の中では結合しない（同じ値に、打ち消された分の違う箱のベクトルが複数ある）。
-   **3 領域の形** `tri`: 三つの点（始まり・基準・終わり）のうち最も近い点からの距離 s と、どの点かの印 r を持つ（t ≥ ½ は 1 − t、|t| < ½ は t、t ≤ −½ は 1 + t）。
+   **3 領域の形** `tri`: 三つの点 r ∈ {−1, 0, 1}（始まり・基準・終わり）のうち最も近い点からの符号つきのずれ s = t − r と、印 r を持つ（t ≥ ½ は t − 1、|t| < ½ は t、t ≤ −½ は t + 1）。
+   どの領域でも t = r + s、逆数は (s, r) → (−s, −r)、dt/ds = 1（境目で勾配の向きが反転しない）。
    |s| はいつも ½ 以下で、浮動小数点が 0 の近くで持つ細かさを三つの点すべてで使える: t だけだと端の近くは絶対精度だけ、対は基準の近くで 1 ± t が 1 に丸まり失う
    （t = 10⁻²⁰ が 0 に戻る）。3 領域なら始まり・基準・終わりのどの近くも相対精度（float64 で距離 10⁻³⁰⁰ まで）。境界 ±½ は 1 − t が正確になる所（Sterbenz）で、
-   領域を行き来しても丸めが入らない（n では 3 と ⅓）。±0.3・±0.7 と 1000 桁の計算で比べると、演算の精度は同じ（入力と結果の丸めで避けられない誤差の 1.5 倍以内）で、t → 3 領域 → t がちょうど戻ることと最も近い点からの距離の精度の両方を満たすのは ±½ だけ。演算 `tri_mul`・`tri_div`・`tri_add`・`tri_parallel`・`tri_pow`・`tri_recip`: 逆数は印の入れ替えと真ん中の符号反転だけで正確
+   領域を行き来しても丸めが入らない（n では 3 と ⅓）。±0.3・±0.7 と 1000 桁の計算で比べると、演算の精度は同じ（入力と結果の丸めで避けられない誤差の 1.5 倍以内）で、t → 3 領域 → t がちょうど戻ることと最も近い点からの距離の精度の両方を満たすのは ±½ だけ。演算 `tri_mul`・`tri_div`・`tri_add`・`tri_parallel`・`tri_pow`・`tri_recip`: 逆数 (−s, −r) は正確
    （0 は 0 のまま）、並列は逆数の双対。積・和・べきは大きいほうが 1 の対で正の数の積と和だけ、真ん中の結果は t の式か反対の端どうしの比 (B − A)/(A + B)。行は `row.tri(x)`。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。

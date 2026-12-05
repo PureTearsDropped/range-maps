@@ -832,7 +832,7 @@ def test_tri():
         for t, r0 in ((d, 0), (-d, 0)):                                                     # 基準の近く: 対は 1 ± t が 1 に丸まり失うが、3 領域は残る
             T = rm.tri_of_t(np.array([t], dtype=dt)); assert T[1][0] == r0 and T[0][0] == t and rm.t_of_pair(rm.pair_of_t(np.array([t], dtype=dt)))[0] == 0
         T = rm.tri_of_n(np.array([0, 10.0 ** -k, 1, 10.0 ** k, np.inf], dtype=dt))
-        assert list(T[1]) == [-1, -1, 0, 1, 1] and T[0][0] == 0 and abs(T[0][1] / (2 * d) - 1) < 1e-6 and abs(T[0][3] / (2 * d) - 1) < 1e-6 and 0 < T[0][4]
+        assert list(T[1]) == [-1, -1, 0, 1, 1] and T[0][0] == 0 and abs(T[0][1] / (2 * d) - 1) < 1e-6 and abs(-T[0][3] / (2 * d) - 1) < 1e-6 and T[0][4] < 0
         assert T[0].dtype == dt
     x = np.concatenate([np.linspace(-0.999, 0.999, 201), [-1.0, 1e-30, -1e-30]])
     assert np.allclose(rm.t_of_tri(rm.tri_of_t(x)), np.minimum(x, np.nextafter(1.0, 0)), rtol=0, atol=0)   # t → 3 領域 → t はちょうど
@@ -847,14 +847,17 @@ def test_tri():
     assert np.allclose(L(rm.tri_pow(rm.tri_of_n(np.array([1e100, 0.5, 1 + 1e-13])), 3)), [690.7755278982137, np.log(0.125), 3e-13], rtol=1e-6)
     R = rm.tri_recip(A); assert np.array_equal(rm.tri_recip(R)[0], A[0]) and np.array_equal(rm.tri_recip(R)[1], A[1])          # 逆数は正確（2 回で戻る）
     assert rm.tri_recip(rm.tri_of_n(np.array([0.0])))[0][0] == 0                            # 0 の逆数は 0
+    X = rm.tri_of_t(np.array([-0.9, -0.2, 0.0, 0.3, 0.8, 1 - 1e-12])); Z = rm.tri_recip(X)              # 符号つきのずれ: t = r + s と、逆数 (−s, −r)
+    assert np.array_equal(rm.t_of_tri(X), X[1] + X[0]) and np.array_equal(Z[0], -X[0]) and np.array_equal(Z[1], -X[1])
+    assert np.all(X[0][X[1] == 1] < 0) and np.all(X[0][X[1] == -1] >= 0)
     m = rm.NonNegative(c=1.0); assert m.tri(np.array([0.0]))[1][0] == -1 and m.tri(np.array([0.0]))[0][0] == 0
-    Tp = rm.Probability().tri(np.array([0.0, 0.1, 0.5, 0.9, 1.0])); assert list(Tp[1]) == [-1, -1, 0, 1, 1] and np.allclose(Tp[0][:4], [0, 0.2, 0, 0.2]) and Tp[0][4] > 0
-    Tr = rm.RealLine(c=0.0, s=1.0).tri(np.array([-3000.0, 0.0, 3000.0])); assert list(Tr[1]) == [-1, 0, 1] and Tr[0][2] > 0
+    Tp = rm.Probability().tri(np.array([0.0, 0.1, 0.5, 0.9, 1.0])); assert list(Tp[1]) == [-1, -1, 0, 1, 1] and np.allclose(Tp[0][:4], [0, 0.2, 0, -0.2]) and Tp[0][4] < 0
+    Tr = rm.RealLine(c=0.0, s=1.0).tri(np.array([-3000.0, 0.0, 3000.0])); assert list(Tr[1]) == [-1, 0, 1] and Tr[0][2] < 0
     try:
         import torch
     except ImportError:
         return
-    s = torch.tensor([0.3, -1e-20, 0.2, 0.4], dtype=torch.float64, requires_grad=True); r = torch.tensor([1, 0, -1, 0], dtype=torch.int8)
+    s = torch.tensor([-0.3, -1e-20, 0.2, 0.4], dtype=torch.float64, requires_grad=True); r = torch.tensor([1, 0, -1, 0], dtype=torch.int8)
     out = rm.tri_mul((s, r), (s.flip(0), r.flip(0)))[0].sum() + rm.tri_add((s, r), (s, r))[0].sum() + rm.tri_pow((s, r), 3)[0].sum()
     out.backward(); assert torch.isfinite(s.grad).all()
 

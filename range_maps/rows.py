@@ -106,10 +106,10 @@ class Probability(RangeMap):
     def t(self, p): return _below(2 * p - 1)                              # t = 2p − 1（閉じた式; p = 1 も 1 の一つ手前）
     def pair(self, p):                                                     # (1 − t, 1 + t) = (2(1 − p), 2p) はちょうど; p = 1 は a を最小の正の数に
         xp = _xp(p); q = _clip(xp, p, 0.0, 1.0); return xp.stack([_floor_tiny(2 * (1 - q)), 2 * q], -1)
-    def tri(self, p):                                                      # 1 − t = 2(1 − p)・1 + t = 2p・t = 2p − 1 を p から直接
+    def tri(self, p):                                                      # t − 1 = −2(1 − p)・t + 1 = 2p・t = 2p − 1 を p から直接
         from . import tri as T
         xp = _xp(p); q = _clip(xp, p, 0.0, 1.0); e = T.EDGE; hi, lo = 2 * q - 1 >= e, 2 * q - 1 <= -e
-        s = xp.where(hi, _floor_tiny(2 * (1 - q)), xp.where(lo, 2 * q, 2 * q - 1))
+        s = xp.where(hi, -_floor_tiny(2 * (1 - q)), xp.where(lo, 2 * q, 2 * q - 1))        # 終わりの側は t − 1 = −2(1 − p)
         return s, T._region(xp, hi, lo)
     def logn(self, p):
         xp = _xp(p); q = _clip(xp, p, 1e-300, 1 - 1e-16); return xp.log(q) - xp.log1p(-q)
