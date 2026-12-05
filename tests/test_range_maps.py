@@ -847,6 +847,13 @@ def test_tri():
     assert np.allclose(L(rm.tri_pow(rm.tri_of_n(np.array([1e100, 0.5, 1 + 1e-13])), 3)), [690.7755278982137, np.log(0.125), 3e-13], rtol=1e-6)
     R = rm.tri_recip(A); assert np.array_equal(rm.tri_recip(R)[0], A[0]) and np.array_equal(rm.tri_recip(R)[1], A[1])          # 逆数は正確（2 回で戻る）
     assert rm.tri_recip(rm.tri_of_n(np.array([0.0])))[0][0] == 0                            # 0 の逆数は 0
+    for dt in (np.float32, np.float64):                                                      # 最小の非正規数まで端に寄った値（レビュー指摘: 0 × それが真ん中になっていた）
+        u = np.nextafter(dt(0), dt(1)); i8 = lambda v: np.array([v], dtype=np.int8)
+        end, zero, st = (np.array([-u], dtype=dt), i8(1)), (np.array([0], dtype=dt), i8(-1)), (np.array([u], dtype=dt), i8(-1))
+        for a, b in ((end, zero), (zero, end)):
+            assert rm.tri_mul(a, b)[0][0] == 0 and rm.tri_mul(a, b)[1][0] == -1
+        assert rm.tri_mul(end, st)[1][0] == 0 and rm.tri_mul(end, st)[0][0] == 0             # (2/u)(u/2) = 1
+        assert rm.tri_div(end, end)[1][0] == 0 and rm.tri_div(end, zero)[1][0] == -1 and rm.tri_div(end, zero)[0][0] == 0
     X = rm.tri_of_t(np.array([-0.9, -0.2, 0.0, 0.3, 0.8, 1 - 1e-12])); Z = rm.tri_recip(X)              # 符号つきのずれ: t = r + s と、逆数 (−s, −r)
     assert np.array_equal(rm.t_of_tri(X), X[1] + X[0]) and np.array_equal(Z[0], -X[0]) and np.array_equal(Z[1], -X[1])
     assert np.all(X[0][X[1] == 1] < 0) and np.all(X[0][X[1] == -1] >= 0)
@@ -860,6 +867,11 @@ def test_tri():
     s = torch.tensor([-0.3, -1e-20, 0.2, 0.4], dtype=torch.float64, requires_grad=True); r = torch.tensor([1, 0, -1, 0], dtype=torch.int8)
     out = rm.tri_mul((s, r), (s.flip(0), r.flip(0)))[0].sum() + rm.tri_add((s, r), (s, r))[0].sum() + rm.tri_pow((s, r), 3)[0].sum()
     out.backward(); assert torch.isfinite(s.grad).all()
+    s1 = torch.tensor([-1e-200], dtype=torch.float64, requires_grad=True); s2 = torch.tensor([1e-250], dtype=torch.float64, requires_grad=True)   # 端の近くどうしの勾配が理論値どおり
+    o = rm.tri_mul((s1, torch.tensor([1], dtype=torch.int8)), (s2, torch.tensor([-1], dtype=torch.int8))); o[0].sum().backward()
+    assert abs(s1.grad.item() / 2e150 - 1) < 1e-9 and abs(s2.grad.item() / 2e200 - 1) < 1e-9
+    q = torch.tensor([1e-30, 0.5], dtype=torch.float64, requires_grad=True); Q = torch.stack([q, 2 - q], -1)                         # 対を縮める数に勾配を流さない
+    (rm.padd(Q, Q).sum() + rm.pparallel(Q.flip(-1), Q.flip(-1)).sum() + rm.ppow(Q, 5).sum()).backward(); assert torch.isfinite(q.grad).all()
 
 
 if __name__ == '__main__':

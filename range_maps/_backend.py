@@ -81,3 +81,9 @@ def _floor_tiny(a):
         return torch.maximum(a, torch.nextafter(z, torch.ones_like(z)))
     a = np.asarray(a); dt = a.dtype if np.issubdtype(a.dtype, np.floating) else np.dtype(np.float64)
     return np.maximum(a, np.nextafter(dt.type(0), dt.type(1)))
+
+
+def _const(x):
+    """値はそのまま・勾配は流さない（torch の detach）。対を縮める共通の数のように、結果（比）に効かない数に使う:
+    それで割る項の勾配が打ち消し合って ∞ − ∞ = NaN になるのを避ける（数学的にも勾配は 0）。"""
+    return x.detach() if _xp(x).__name__ == 'torch' else x

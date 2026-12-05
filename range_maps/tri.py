@@ -22,11 +22,13 @@
   積・和・べきは、各数を大きいほうが 1 の対 (a′, b′)（小さいほうを相対精度のまま）にして正の数の積と和だけで計算し、結果の領域を
   決めてから: 端の領域は対から（相対精度）、真ん中は t の式（ops の ⊕・⊞, 入力の t が正確に戻る場合）か反対の端どうしの比 (B − A)/(A + B)。
   変換: tri_of_t / t_of_tri / tri_of_n / n_of_tri / tri_of_logn / logn_of_tri / tri_of_pair / pair_of_tri, 行は row.tri(x)。
-  numpy と torch のどちらでも動く（勾配は s を通る; r は整数）。
+  numpy と torch のどちらでも動く（勾配は s を通る; r は整数）。対や (A, B) を縮める共通の数は結果（比）に効かないので勾配を流さない
+  （ごく小さな数で割る項の勾配が打ち消し合って ∞ − ∞ になるのを避ける）。勾配が ∞ になるのは、本当の傾きが float の範囲を超えるとき
+  （例: 両方が最小の非正規数の、反対の端どうしの積 — 傾き ≈ 10³²³）だけ。
 """
 import math
 import numpy as np
-from ._backend import _xp, _below, _floor_tiny
+from ._backend import _xp, _below, _floor_tiny, _const
 from .ops import oplus, boxplus
 
 EDGE = 0.5                       # 領域の境界（t）。n では K = (1 + EDGE)/(1 − EDGE) = 3 と 1/K = ⅓（比べるために変えられる）
@@ -107,13 +109,27 @@ def logn_of_tri(T):
     return _f(xp, hi, -le, _f(xp, lo, le, xp.log1p(sm) - xp.log1p(-sm)))
 
 
+def _pair_exact(T):
+    """対 (a, b)（a + b = 2）。端の領域の小さいほうは |s| そのもの（割らないので最小の非正規数も残る）、真ん中は (1 − s, 1 + s)。"""
+    s, r = T; xp = _xp(s); e = xp.abs(s)
+    a = _f(xp, r == 1, e, _f(xp, r == -1, 2 - e, 1 - s)); b = _f(xp, r == 1, 2 - e, _f(xp, r == -1, e, 1 + s))
+    return a, b
+
+
 def _scaled(T):
-    """大きいほうが 1 の対 (a′, b′) = (a, b)/max(a, b)。小さいほうを相対精度のまま（真ん中は (1 − |s|)/(1 + |s|)）。"""
+    """大きいほうが 1 の対 (a′, b′) = (a, b)/max(a, b)（べき用: k 乗であふれない）。小さいほうは |s|/(2 − |s|) で、最小の非正規数は 0 に丸まる。"""
     s, r = T; xp = _xp(s); one = xp.ones_like(s)
     e = xp.abs(s); q = _f(xp, (r == 0) & (s >= 0), (1 - s) / (1 + s), _f(xp, r == 0, (1 + s) / (1 - s), e / (2 - e)))
     a = _f(xp, r == -1, one, _f(xp, (r == 0) & (s < 0), one, q))
     b = _f(xp, r == 1, one, _f(xp, (r == 0) & (s >= 0), one, q))
     return a, b
+
+
+def _unit(xp, A, B):
+    """(A, B) を大きいほうが 1 になるよう割る（結果は比 B/A だけで決まる; 割る数には勾配を流さない。
+    両方がごく小さいと A + B で割る所の勾配があふれて NaN になるのを避ける）。"""
+    m = _const(xp.maximum(A, B)); ok = m > 0; m = _f(xp, ok, m, xp.ones_like(m))
+    return A / m, B / m
 
 
 def _from_AB(xp, A, B, mid):
@@ -124,18 +140,20 @@ def _from_AB(xp, A, B, mid):
 
 
 def tri_mul(X, Y):
-    """n₁n₂。A = a₁′a₂′, B = b₁′b₂′; 真ん中の結果は、反対の端どうしなら (B − A)/(A + B)、それ以外は t の ⊕。"""
-    xp = _xp(X[0]); (a1, b1), (a2, b2) = _scaled(X), _scaled(Y); A, B = a1 * a2, b1 * b2
+    """n₁n₂。A = a₁a₂, B = b₁b₂（対は a + b = 2 のままで割らない: 積は 4 以下であふれず、最小の非正規数も残る）;
+    真ん中の結果は、反対の端どうしなら (B − A)/(A + B)、それ以外は t の ⊕。ちょうどの 0 は入口で吸い込む（0 × 終わりの近く = 0）。"""
+    xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair_exact(X), _pair_exact(Y); A, B = _unit(xp, a1 * a2, b1 * b2)
     opp = (X[1] * Y[1]) == -1; tot = A + B; tot1 = _f(xp, tot > 0, tot, xp.ones_like(tot))
     mid = _f(xp, opp, (B - A) / tot1, oplus(t_of_tri(X), t_of_tri(Y)))
-    return _from_AB(xp, A, B, mid)
+    s, r = _from_AB(xp, A, B, mid); z = _is_zero(X) | _is_zero(Y)
+    return _f(xp, z, xp.zeros_like(s), s), _f(xp, z, -xp.ones_like(r), r)
 
 
 def tri_add(X, Y):
     """n₁ + n₂ = (b₁a₂ + b₂a₁)/(a₁a₂)。a′ どうしの積を作る前に max(a₁′, a₂′) で割る; 真ん中の結果は t の ⊞（入力はどちらも端でない）。"""
-    xp = _xp(X[0]); (a1, b1), (a2, b2) = _scaled(X), _scaled(Y)
-    m = xp.maximum(a1, a2); ok = m > 0; m = _f(xp, ok, m, xp.ones_like(m)); r1, r2 = a1 / m, a2 / m
-    A, B = a1 * r2, b1 * r2 + b2 * r1
+    xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair_exact(X), _pair_exact(Y)
+    m = _const(xp.maximum(a1, a2)); ok = m > 0; m = _f(xp, ok, m, xp.ones_like(m)); r1, r2 = a1 / m, a2 / m   # 縮める数は比に効かない（勾配を流さない）
+    A, B = _unit(xp, a1 * r2, b1 * r2 + b2 * r1)
     return _from_AB(xp, A, B, _add_mid(X, Y))
 
 
@@ -179,6 +197,6 @@ def tri_pow(T, k):
         raise ValueError('k は正の整数')
     if int(k) == 1:
         return T
-    s, r = T; xp = _xp(s); k = int(k); a, b = _scaled(T); A, B = a ** k, b ** k
+    s, r = T; xp = _xp(s); k = int(k); a, b = _scaled(T); A, B = _unit(xp, a ** k, b ** k)
     sm = _f(xp, r == 0, s, xp.zeros_like(s))
     return _from_AB(xp, A, B, xp.tanh(k * xp.arctanh(sm)))
