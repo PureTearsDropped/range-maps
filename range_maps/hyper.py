@@ -277,3 +277,87 @@ class Stereo:
     @staticmethod
     def f(v):
         return _xp(v).exp(Stereo.g(v))
+
+
+# ---------------------------------------------------------------- exp・log・べき（Lift の座標で, あふれない）
+#   z = a + v（a 実部, v 虚部）。e^z = e^a (cos|v| + v̂ sin|v|)（どのケイリー＝ディクソン代数でも: 純虚 v は v² = −|v|²）
+#     Lift(e^z) = (sech(a)·(cos|v|, v̂ sin|v|), tanh(a))   実部 → 高さ, 虚部 → 回転。e^z は 0 にも ∞ にもならず高さは開いた (−1, 1)
+#   log: Lift (a, h) から log|z| = atanh(h) = ½(log(1 + h) − log(1 − h))、角度 θ = 実軸からの角（0〜π）, log z = log|z| + v̂ θ。
+#     0（南極）は log(0) = 0 の約束（予約語）。北極（∞）には有限の log がない（実部 +∞ を返す）
+#   べき z^p = |z|^p (cos pθ + v̂ sin pθ): 高さはラピディティを p 倍 tanh(p·atanh h)、向きは角度を p 倍。
+#     べき結合性があるので 1 つの元のべきはどの代数でも順番・括り方によらない。
+#     p > 0 は 0・1・∞ を動かさない。p < 0 は端を入れ替える（0 の側は擬似逆の約束で 0）。0⁰ = 1 と約束する。
+#   負の実軸（θ = π, 虚部の向きが決まらない）は整数でない p で枝の切れ目: 向きは最初の虚の基底 e₁ と約束する（arg 0 = 0 と同じ流儀）。
+#   1 成分（実数）では虚部がないので、負の数の整数でない p は実部 |z|^p cos(pπ) を返す。
+
+def _sinc_mul(xp, v, nv):
+    """v·sin|v|/|v|（|v| = 0 でも滑らか）。"""
+    import numpy as np
+    s = xp.sinc(nv / np.pi) if xp.__name__ == 'torch' else np.sinc(nv / np.pi)
+    return v * s
+
+
+def _sech(xp, y):
+    e = xp.exp(-xp.abs(y)); return 2 * e / (1 + e * e)
+
+
+def lift_exp(z):
+    """Lift(e^z)（z は A 成分のまま; 実部がどれだけ大きくてもあふれない）。"""
+    xp = _xp(z); a, v = z[..., :1], z[..., 1:]
+    nv = _norm(xp, v)[..., None]
+    rot = _cat(xp, [xp.cos(nv), _sinc_mul(xp, v, nv)])
+    return _cat(xp, [_sech(xp, a) * rot, xp.tanh(a)])
+
+
+def _logsize(xp, a, h):
+    """log|z| = ½(log(1 + h) − log(1 − h))、1 ± h は桁落ちなく。南極（0）は 0（log(0) = 0 の約束）。"""
+    op, om = _op(xp, a, h), _om(xp, a, h)
+    south, north = (op == 0), (om == 0)
+    opn, omn = _where(xp, south, xp.ones_like(op), op), _where(xp, north, xp.ones_like(om), om)
+    ls = 0.5 * (xp.log(opn) - xp.log(omn))
+    return _where(xp, south, xp.zeros_like(op), _where(xp, north, xp.full_like(op, float('inf')), ls))
+
+
+def _angle_axis(xp, a):
+    """向き u = a/|a| の実軸からの角度 θ ∈ [0, π] と虚部の向き v̂（負の実軸では e₁ と約束）。"""
+    m = _amax(xp, a); an = _safe_div(xp, a, m)
+    u0, uv = an[..., :1], an[..., 1:]
+    nv = _norm(xp, uv)[..., None]
+    th = xp.arctan2(nv, u0) if xp.__name__ == 'torch' else __import__('numpy').arctan2(nv, u0)
+    if uv.shape[-1] == 0:
+        return th, uv
+    e1 = _cat(xp, [xp.ones_like(uv[..., :1]), xp.zeros_like(uv[..., 1:])])
+    vh = _where(xp, nv > 0, _safe_div(xp, uv, nv), e1)
+    return th, vh
+
+
+def lift_log(L):
+    """log z を A 成分で（log|z| + v̂ θ, θ ∈ [0, π]）。0 → 0（log(0) = 0）。"""
+    xp = _xp(L); a, h = _split(L)
+    ls = _logsize(xp, a, h); th, vh = _angle_axis(xp, a)
+    return _cat(xp, [ls, vh * th]) if vh.shape[-1] else ls
+
+
+def lift_pow(L, p):
+    """Lift(z^p)（実数 p）。高さはラピディティを p 倍、向きは角度を p 倍。0 と ∞ の扱いは上の約束。"""
+    xp = _xp(L); a, h = _split(L)
+    south, north = (_op(xp, a, h) == 0), (_om(xp, a, h) == 0)
+    x = _where(xp, north, xp.zeros_like(h), 2 * _logsize(xp, a, h))       # log|z|²（= log n）; 両極は下で決める
+    y = p * x / 2
+    h2, sh = xp.tanh(y), _sech(xp, y)
+    th, vh = _angle_axis(xp, a)
+    if vh.shape[-1]:
+        u2 = _cat(xp, [xp.cos(p * th), vh * xp.sin(p * th)])
+    else:
+        u2 = xp.cos(p * th)                                               # 実数: 負の数の整数でない p は実部
+    out = _cat(xp, [sh * u2, h2])
+    A = a.shape[-1]; ones = xp.ones_like(h)
+    pole = lambda sgn: _cat(xp, [xp.zeros_like(a), sgn * ones])
+    one = _cat(xp, [_cat(xp, [ones, xp.zeros_like(a[..., 1:])]) if A > 1 else ones, xp.zeros_like(h)])
+    if p > 0:
+        out = _where(xp, south, pole(-1), _where(xp, north, pole(1), out))
+    elif p < 0:
+        out = _where(xp, south | north, pole(-1), out)                    # 0⁻ᵖ は擬似逆で 0、∞⁻ᵖ = 0
+    else:
+        out = _where(xp, south | north | (out[..., -1:] == out[..., -1:]), one, out)   # 0⁰ = 1（どこでも 1）
+    return out

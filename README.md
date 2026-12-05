@@ -187,6 +187,19 @@ Y = lift_add(lift_mul(… lift_mul(L(z₁), L(z₂)) …), L(c)), bounded at eve
 It computes the same function as working in the algebra and lifting at the end; what changes is
 that every intermediate value and gradient stays bounded, not what can be represented.
 
+**exp, log and powers in lifted coordinates** (no overflow; every Cayley–Dickson algebra, because a
+pure imaginary v has v² = −|v|² and one element's powers are associative). With z = a + v:
+
+| op | lifted form | meaning |
+| --- | --- | --- |
+| `lift_exp(z)` | (sech a · (cos\|v\|, v̂ sin\|v\|), tanh a) | real part → height, imaginary part → rotation; e^z is never 0 or ∞, so the height stays in the open (−1, 1) |
+| `lift_log(L)` | log\|z\| = atanh h (from 1 ± h without cancellation), plus v̂·θ with θ ∈ [0, π] | log(0) = 0 (the reserved-word convention); the north pole has no finite log |
+| `lift_pow(L, p)` | height tanh(p·atanh h), direction angle × p | p > 0 keeps 0, 1 and ∞; p < 0 swaps the ends (0 on the start side by the pseudo-inverse convention); 0⁰ = 1 |
+
+For a non-integer p the negative real axis is a branch cut; its imaginary direction is taken as e₁
+(like arg 0 = 0). Checked against the exponential series, repeated products, (z^½)² = z and
+p = −1 = `cd_inv`, from 1 to 16 components.
+
 Other ways to carry a direction, for comparison:
 
 | | bounded | smooth at 0 | note |
@@ -245,7 +258,7 @@ the exponent matters where the size itself is needed (`logsize_e`, unproj).
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 25 checks (incl. float32 range, projective form, ∞ × 0, zero kinds)
+python tests/test_range_maps.py   # 26 checks (incl. float32 range, projective form, ∞ × 0, zero kinds)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -308,6 +321,9 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    有限精度: 北極の近くで h は 1 に丸まるが、横 a が大きさを持ち、1 − h = |a|²/(1 + h) で引き算なしに出せる。lift・unlift は |z|² を作らないので
    float32 で 10⁻³⁰〜10³⁸ を往復し、普通の型の積を重ねてもそこまで大きさを保つ。和と一般形の積は同じ関数を射影座標 z = w/s で計算し、
    場所で書き方を変える（南側 (a, 1 − h)・北側 (向き·(1 + h), |a|)）。小さな数を 2 乗しないので float32 の 10⁻³⁰〜10³⁷ で丸め誤差（1e-7）のまま。
+   exp・log・べき（Lift の座標で、あふれない）: `lift_exp` = (sech a · (cos|v|, v̂ sin|v|), tanh a)（実部 → 高さ、虚部 → 回転; 高さは開いた (−1, 1)）、
+   `lift_log`（log|z| = atanh h、角度 θ ∈ [0, π]、log(0) = 0 の約束）、`lift_pow(L, p)`（高さはラピディティを p 倍、向きは角度を p 倍; p > 0 は 0・1・∞ を動かさず、
+   p < 0 は端を入れ替え 0 の側は擬似逆で 0、0⁰ = 1; 整数でない p の負の実軸は枝の切れ目で e₁ の向きと約束）。どの代数でも成り立つ（純虚の v² = −|v|²、べき結合性）。
    比べのため: `polar_tanh` は掛ける数が [−1, 1) だが出力は有界でない、`polar_g` は有界だが原点で微分できない、`Stereo` は向きだけを立体射影の座標で持つ（lift と同じ球）。
    **射影座標** `proj`: 三つの表し方の分担 — z（元の値）→ (w, s)（z = w/s, 有界な内部の計算・情報の保持）→ Lift（滑らかな読み取り・学習）。
    演算のたびに最大成分 → √(|w|² + s²) の 2 段で割り直すので、Lift は割り算なしの (2ws, |w|² − s²)。和 (w₁s₂ + w₂s₁, s₁s₂)・積 (w₁w₂, s₁s₂)

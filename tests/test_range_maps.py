@@ -510,6 +510,39 @@ def test_solve_and_convention_zero():
     assert torch.allclose(rm.cd_solve(at, bt), torch.as_tensor(rm.cd_solve(at.numpy(), bt.numpy())))
 
 
+def test_exp_log_pow():
+    """Lift の座標で exp・log・べき: 実部 → 高さ, 虚部 → 回転; べきはラピディティと角度を p 倍。"""
+    R = np.random.default_rng(31)
+    def exp_series(z, K=80):
+        out = np.zeros_like(z); out[..., 0] = 1; term = out.copy()
+        for k in range(1, K): term = rm.cd_prod(term, z) / k; out = out + term
+        return out
+    for M in (1, 2, 4, 8, 16):
+        z = R.normal(size=(200, M)) * 1.2
+        assert np.allclose(rm.lift_exp(z), rm.lift(exp_series(z)), atol=1e-12), M
+        zz = z.copy()
+        if M > 1: zz[:, 1:] *= np.minimum(1, 2.5 / np.linalg.norm(z[:, 1:], axis=1, keepdims=True))     # 主値（|虚部| < π）
+        assert np.allclose(rm.lift_log(rm.lift_exp(zz)), zz, atol=1e-12), M
+        p3 = rm.cd_prod(rm.cd_prod(z, z), z); assert np.allclose(rm.lift_pow(rm.lift(z), 3), rm.lift(p3), atol=1e-12), M
+        zp = np.abs(z) if M == 1 else z
+        r = rm.unlift(rm.lift_pow(rm.lift(zp), 0.5)); assert np.allclose(rm.cd_prod(r, r), zp, atol=1e-12), M
+        q = rm.unlift(rm.lift_pow(rm.lift(zp), -1.0)); nz = np.linalg.norm(zp, axis=-1) > 0
+        assert np.allclose(q[nz], rm.cd_inv(zp[nz]), atol=1e-12), M                                   # p = −1 は逆元
+    L = rm.lift(np.array([[0.0, 0, 0, 0], [1e300, 0, 0, 0]]))
+    assert np.allclose(rm.lift_pow(L, 0.5), [[0, 0, 0, 0, -1], [0, 0, 0, 0, 1]])                     # p > 0: 0 と ∞ はそのまま
+    assert np.allclose(rm.lift_pow(L, -1.0), [[0, 0, 0, 0, -1], [0, 0, 0, 0, -1]])                   # p < 0: 0 は擬似逆で 0、∞ は 0
+    assert np.allclose(rm.lift_pow(L, 0), [[1, 0, 0, 0, 0]] * 2)                                     # 0⁰ = 1
+    assert np.allclose(rm.lift_log(rm.lift(np.zeros((1, 4)))), 0)                                     # log(0) = 0
+    h = rm.lift_exp(np.array([[800.0, 0], [-800.0, 0]]))[:, -1]; assert h[0] <= 1 and h[1] >= -1 and np.isfinite(h).all()
+    t = np.array([-1.0, -0.5, 0.0, 0.5, 0.9]); assert np.allclose(rm.lift_pow(np.stack([np.sqrt(1 - t ** 2), t], -1), 2)[:, -1], rm.tpow(t, 2))
+    try:
+        import torch
+    except ImportError:
+        return
+    zt = torch.tensor(R.normal(size=(6, 8)), requires_grad=True); rm.lift_exp(zt).sum().backward(); assert torch.isfinite(zt.grad).all()
+    z0 = torch.zeros(1, 8, dtype=torch.float64, requires_grad=True); rm.lift_exp(z0).sum().backward(); assert torch.isfinite(z0.grad).all()   # |v| = 0 でも滑らか
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:
