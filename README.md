@@ -394,7 +394,11 @@ Before each product the two operands' scales are set together (every product is 
 Y part, so only the sum of the two scales matters): raised until small parts no longer underflow, kept
 below v₁v₂ ≤ 2^(maxexp − 3) (pairs satisfy a + b = 2v and |u| ≤ v/2, so every product
 and sum stays within 6.75 v₁v₂). The same value written with different scales then gives the same result,
-and distances far below the float range (u normal, v large) are kept. Measured against 1000-digit arithmetic the error stays below the error that rounding
+and distances far below the float range (u normal, v large) are kept. Guaranteed range: the error stays at a few eps when u is
+normal and v₁v₂ ≤ 2^(maxexp − 3). At the very edge — u at the smallest subnormals (one or a few
+significant bits) with v near the top of the range — a result can still lose those bits even though it is
+representable, because the operands must be scaled down to keep v₁v₂ in range; like IEEE subnormals,
+this band already carries little relative precision. Measured against 1000-digit arithmetic the error stays below the error that rounding
 the inputs and the result already causes, in every pair of regions, in float32 and float64.
 
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
@@ -440,6 +444,13 @@ signed-basis truth vectors (`signed`): a product inside the box for Cayley–Dic
 group or loop (`table_of`), learnable structure constants and real algebras with negative
 coefficients (`table_signed`); a factored product that keeps size and direction apart; laws of a
 table (`table_laws`); and a smooth sign split (`sv_of(z, beta)`).
+1.2.0 adds the three-region form (`tri`: the signed offset from the nearest of the start, the
+reference and the end, relative precision near all three) and its projective version (`triproj`:
+t = r + u/v, every operation without division), and a series of precision fixes: powers as
+tanh(k·atanh t) everywhere, pair sums and powers scaled before products, cancellations taken inside
+the formulas (ratios of the same end, sums landing near the reference) with error-free products and
+Sum3-like compensated addition, subnormals and float16 handled, and the two operands' scales set
+together.
 
 To cite, see [CITATION.cff](CITATION.cff): DOI [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182) for all versions (always the latest), [10.5281/zenodo.24858738](https://doi.org/10.5281/zenodo.24858738) for 1.1.0, [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183) for 1.0.0.
 
@@ -542,13 +553,14 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    和の結果が基準に近いときも同じ: 分子 1 + t₁ + t₂ − 3t₁t₂（`ops.boxplus`・3 領域の和も）と、始まり側＋真ん中の s₁ + 4s₂ − 3s₁s₂ を、誤差なしの積と補正つきの和で（Sum3 相当: 誤差を集める足し算の丸めも拾う; 項が 10⁹ で結果が 0.07 のような強い打ち消しでも精度が残る; 加減算だけ）。
    float の限界では: 対の小さいほうが非正規数の数は、積の前に 2 のべきで大きくする（両端の最小の非正規数どうしの積も正しく）、縮めるのは数が非正規数に落ちない所まで（v が指数の範囲の半分を超えるときを除く）、誤差なしの積の分割定数と上限は型から（float16 も）。
    積の前に二つの数の倍率をまとめて決める（積はどれも X の成分 × Y の成分なので合計だけが効く）: 小さい成分どうしの積がアンダーフローしない所まで上げ、v₁v₂ ≤ 2^(maxexp − 3) は守る（対は a + b = 2v・|u| ≤ v/2 なので、どの積と和も 6.75v₁v₂ 以下）。同じ値を違う倍率で表した数を掛けても結果が同じになり、float の範囲よりずっと小さい距離（u は正規数・v が大きい）も保てる。
+   保証する範囲: u が正規数で v₁v₂ ≤ 2^(maxexp − 3) のとき誤差は eps の数倍以内。いちばん端（u が最小の非正規数で有効なビットが 1〜数個・v が範囲の上限近く）では、結果が表せても v₁v₂ を範囲に収めるため縮めた分のビットを失うことがある（IEEE の非正規数と同じく、もともと相対精度の少ない帯）。
    1000 桁の計算と比べ、どの領域の組でも入力と結果の丸めで避けられない誤差より小さい（float32・float64）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。
 
 1.0.0 が最初の公開版です。0.8.0 でこの流れに沿って整理し（`faces`・`targets`・`direction` と行の f・g を廃止、`Positive` は 0 を始まりとする `NonNegative` に）、
-1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。1.1.0 で並列の和・演算の真偽値としての読み・符号つき基底の真偽値ベクトル（`signed`: ケイリー＝ディクソン・任意の群やループ・学習する構造定数・負の係数の実代数の積を箱の中で, 大きさと向きを分けた形の積, 表の法則, 滑らかな符号の分け方）を足しました。引用は [CITATION.cff](CITATION.cff) を見てください（全部の版の DOI: [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182)、1.1.0 の DOI: [10.5281/zenodo.24858738](https://doi.org/10.5281/zenodo.24858738)、1.0.0 の DOI: [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183)）。
+1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。1.1.0 で並列の和・演算の真偽値としての読み・符号つき基底の真偽値ベクトル（`signed`: ケイリー＝ディクソン・任意の群やループ・学習する構造定数・負の係数の実代数の積を箱の中で, 大きさと向きを分けた形の積, 表の法則, 滑らかな符号の分け方）を足しました。1.2.0 で 3 領域の形（`tri`: 始まり・基準・終わりのうち最も近い点からの符号つきのずれ, 三つの点すべての近くで相対精度）とその射影版（`triproj`: t = r + u/v, 演算に割り算を使わない）を足し、精度の修正（べきを全域 tanh(k·atanh t) に・対の和とべきを縮めてから・同じ端どうしの比や基準に近い和の打ち消しを式の中で済ませ誤差なしの積と Sum3 相当の補正つきの和で・非正規数と float16・二つの数の倍率をまとめて決める）を入れました。引用は [CITATION.cff](CITATION.cff) を見てください（全部の版の DOI: [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182)、1.1.0 の DOI: [10.5281/zenodo.24858738](https://doi.org/10.5281/zenodo.24858738)、1.0.0 の DOI: [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183)）。
 
 ## License
 
