@@ -788,6 +788,19 @@ def test_region_formulas():
                 assert np.all(np.abs(got - ref32) <= 4 * (ulp + cond)), (r1, r2, fn)
 
 
+
+def test_large_powers():
+    """大きな k のべき（レビューで見つかった tpow(0.75, 2048) の NaN）: t でも対でも NaN にならず、範囲 [−1, 1) のまま、対では大きさを読み戻す。"""
+    for dt in (np.float32, np.float64):
+        t = np.array([0.75, -0.75, 0.4, 0.999, -0.999, -1.0, 0.0], dtype=dt)
+        for k in (200, 2048, 100000):
+            y = rm.tpow(t, k); assert not np.isnan(y).any() and np.all((y >= -1) & (y < 1)), (dt, k, y)
+            assert y[5] == -1 and y[6] == 0
+            P = rm.ppow(rm.pair_of_t(t), k); assert not np.isnan(P).any() and np.all(P[..., 0] > 0)
+    P = rm.ppow(rm.pair_of_n(np.array([2.0])), 1000); assert abs(rm.logn_of_pair(P)[0] / (1000 * np.log(2)) - 1) < 1e-12   # 2¹⁰⁰⁰ を対で
+    assert np.allclose(rm.tpow(np.array([0.3, -0.6]), 3), [((1.3) ** 3 - 0.7 ** 3) / (1.3 ** 3 + 0.7 ** 3), (0.4 ** 3 - 1.6 ** 3) / (0.4 ** 3 + 1.6 ** 3)])
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

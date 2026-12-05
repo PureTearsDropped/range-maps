@@ -9,7 +9,7 @@
       n の世界        t の上の式                                           性質
       n₁ · n₂        t₁ ⊕ t₂ = (t₁ + t₂)/(1 + t₁t₂)                       単位元 0, −1 は吸い込む
       n₁ + n₂        t₁ ⊞ t₂ = (1 + t₁ + t₂ − 3t₁t₂)/(3 − t₁ − t₂ − t₁t₂)    単位元 −1, 分母 = (1−t₁)(1−t₂) + 2(1 − t₁t₂) > 0
-      n^k（k = 1,2,…） ((1 + t)^k − (1 − t)^k)/((1 + t)^k + (1 − t)^k)       k が正の整数なら t = −1 でも何回でも微分できる
+      n^k（k = 1,2,…） tanh(k·atanh t) = ((1 + t)^k − (1 − t)^k)/((1 + t)^k + (1 − t)^k)   k が正の整数なら t = −1 でも何回でも微分できる
       1/n            −t、ただし t = −1（0）は −1                            擬似逆（a/0 = 0, ムーア＝ペンローズ）: 終わり 1 を作らない
       n₁/n₂          t₁ ⊖ t₂ = (t₁ − t₂)/(1 − t₁t₂)、ただし t₂ = −1 なら −1     同じ約束。これで ⊕・⊞・⊖・逆数が全部 [−1, 1) の中で閉じる
       n₁n₂/(n₁+n₂)   parallel = (t₁ + t₂ + 3t₁t₂ − 1)/(3 + t₁ + t₂ − t₁t₂)        並列の和。単位元 1（届かない）, −1 は吸い込む
@@ -23,7 +23,7 @@
 
   有限精度: t は 1 と −1 の近くで浮動小数点の間隔が一定なので、float32 では n ≳ 10⁷（float64 では ≳ 10¹⁵）で 1 の一つ手前に止まる
   （どの演算も丸めで終わり 1 には届かせない: 結果を「1 より小さい最大の数」で止め、対の a = 1 − t は最小の正の数で止める）。
-  場所で式を変える（意味は同じ）: 打ち消しが起きる所だけ、⊞ は両方正なら 1 − t から・べきは真ん中で tanh(k·atanh t)・並列は −(−t₁ ⊞ −t₂)・
+  場所で式を変える（意味は同じ）: 打ち消しが起きる所だけ、⊞ は両方正なら 1 − t から・べきは全域で tanh(k·atanh t)（大きな k でもあふれない）・並列は −(−t₁ ⊞ −t₂)・
   t_of_n は ∞ だけ 1 − 2/(n + 1)。60 桁の計算と比べ、どの演算も場所によらず入力の丸めで避けられない誤差のおよそ 2 倍以内。
   補助座標の対 P = (a, b) = (1 − t, 1 + t) = (2/(n + 1), 2n/(n + 1))（a + b = 2, n = b/a）で持つと、大きな n は小さな a、小さな n は
   小さな b として相対精度のまま持てる（float32 で 10^±38 まで, その先は非正規数で精度が落ち 10^±45 で a = 0 か b = 0 = 端そのもの）。
@@ -72,10 +72,9 @@ def tpow(t, k):
     """n^k の t（k は正の整数）。"""
     if int(k) != k or k < 1:
         raise ValueError('k は正の整数（それ以外の n^k は n = 0 で滑らかでない）')
-    xp = _xp(t); k = int(k); a, b = (1 + t) ** k, (1 - t) ** k
-    mid = xp.abs(t) < 0.5                                                          # 真ん中: 引き算が打ち消し合うので同じ意味の tanh(k·atanh t)
-    tm = xp.where(mid, t, xp.zeros_like(t))
-    return _below(xp.where(mid, xp.tanh(k * xp.arctanh(tm)), (a - b) / (a + b)))
+    xp = _xp(t); k = int(k); t = _below(t); start = t == -1                       # 全域で tanh(k·atanh t)（(1 ± t)ᵏ を作らないのであふれない）
+    ts = xp.where(start, xp.zeros_like(t), t)                                      # 始まり −1 だけ別に（atanh(−1) = −∞ の勾配を出さない）
+    return _below(xp.where(start, -xp.ones_like(t), xp.tanh(k * xp.arctanh(ts))))
 
 
 def recip(t):
@@ -151,7 +150,8 @@ def padd(P1, P2):
 def ppow(P, k):
     if int(k) != k or k < 1:
         raise ValueError('k は正の整数')
-    xp = _xp(P); return _ratio(xp, P[..., 0] ** int(k), P[..., 1] ** int(k))
+    xp = _xp(P); a, b = P[..., 0], P[..., 1]; m = xp.maximum(a, b)                 # 大きいほうで割ってから（1 以下のべきなのであふれない）
+    return _ratio(xp, (a / m) ** int(k), (b / m) ** int(k))
 
 
 def pparallel(P1, P2):
