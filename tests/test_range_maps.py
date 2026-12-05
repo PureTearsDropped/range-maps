@@ -935,6 +935,27 @@ def test_sum_cancellation():
                 assert np.max(np.abs(got.astype(np.float64)[ok] - ex[ok]) / np.abs(ex[ok])) < 4 * np.finfo(dt).eps
 
 
+
+def test_sum_strong_cancellation():
+    """和が 1 に「たまたま」とても近い組（打ち消しが float32 の刻みより深い）: 補償項の足し算の丸めも拾う（Sum3 相当; レビュー指摘）。"""
+    from fractions import Fraction as Fr
+    R = np.random.default_rng(7); f = np.float32; K = 6000
+    t1 = R.uniform(-0.45, -0.05, K); n1 = (1 + t1) / (1 - t1); t2 = ((1 - n1) - 1) / ((1 - n1) + 1)     # n₁ + n₂ = 1 になる t₂ に最も近い float32
+    a, b = t1.astype(f), t2.astype(f); X, Y = rm.tri_of_t(a), rm.tri_of_t(b)
+    sc1 = np.ldexp(np.ones(K), R.integers(0, 17, K)).astype(f); sc2 = np.ldexp(np.ones(K), R.integers(0, 17, K)).astype(f)
+    P, Q = (X[0] * sc1, sc1, X[1]), (Y[0] * sc2, sc2, Y[1])
+    ex = []
+    for i in range(K):
+        x, y = Fr(float(a[i])), Fr(float(b[i])); n = (1 + x) / (1 - x) + (1 + y) / (1 - y); ex.append((n - 1) / (n + 1))
+    ok = np.array([e != 0 for e in ex])
+    for got in (rm.boxplus(a, b), rm.t_of_tri(rm.tri_add(X, Y)), rm.tp_add(P, Q)):
+        rel = []
+        for i in np.nonzero(ok)[0]:
+            g = (int(got[2][i]) + Fr(float(got[0][i])) / Fr(float(got[1][i]))) if isinstance(got, tuple) else Fr(float(got[i]))
+            rel.append(float(abs(g - ex[i]) / abs(ex[i])))
+        assert max(rel) < 4 * np.finfo(f).eps, max(rel)
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

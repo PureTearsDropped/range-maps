@@ -384,7 +384,9 @@ opposite ends, i.e. ratios of the same end, and ⊕ in the middle) the differenc
 formula, B − A = 2(v_end·e_start − v_start·e_end), with products split error-free (Dekker; products
 and sums only). Sums whose result lands near the reference are handled the same way: the numerator
 1 + t₁ + t₂ − 3t₁t₂ (also in `ops.boxplus` and the three-region sum) and, for a start-side plus a
-middle value, s₁ + 4s₂ − 3s₁s₂ are summed with error-free products and compensated addition. Measured against 1000-digit arithmetic the error stays below the error that rounding
+middle value, s₁ + 4s₂ − 3s₁s₂ are summed with error-free products and compensated addition (Sum3-like: the additions that
+collect the rounding errors are themselves error-free, so a strong cancellation — terms near 10⁹, result
+near 0.07 — keeps full precision; additions and subtractions only). Measured against 1000-digit arithmetic the error stays below the error that rounding
 the inputs and the result already causes, in every pair of regions, in float32 and float64.
 
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
@@ -412,7 +414,7 @@ the inputs and the result already causes, in every pair of regions, in float32 a
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 41 checks (incl. float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
+python tests/test_range_maps.py   # 42 checks (incl. float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -529,7 +531,7 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    対は共通因子 1/v を払った (|u|, 2v − |u|)・(v − u, v + u)、結果の領域は B と 3A の比較だけで決める。`tp_mul`・`tp_add`・`tp_div`・`tp_parallel`・`tp_pow`（2 進のべき乗）・
    `tp_recip`（(u, v, r) → (−u, v, −r)）は積・和・比較・指数のずらしだけで、割り算は読み出し（`tri_of_tp`・`t_of_tp`）の 1 回だけ。v を縮めるのは 2¹⁶ を超えたときだけ（非正規数の u を右にずらすと丸まるため）。
    打ち消しの起きる所（反対の端どうしの積 = 同じ端どうしの比、真ん中の ⊕）は展開して差を式の中で取り（B − A = 2(v_終わり·e_始まり − v_始まり·e_終わり)）、積は Dekker の方法で誤差なしに分ける。
-   和の結果が基準に近いときも同じ: 分子 1 + t₁ + t₂ − 3t₁t₂（`ops.boxplus`・3 領域の和も）と、始まり側＋真ん中の s₁ + 4s₂ − 3s₁s₂ を、誤差なしの積と補正つきの和で。
+   和の結果が基準に近いときも同じ: 分子 1 + t₁ + t₂ − 3t₁t₂（`ops.boxplus`・3 領域の和も）と、始まり側＋真ん中の s₁ + 4s₂ − 3s₁s₂ を、誤差なしの積と補正つきの和で（Sum3 相当: 誤差を集める足し算の丸めも拾う; 項が 10⁹ で結果が 0.07 のような強い打ち消しでも精度が残る; 加減算だけ）。
    1000 桁の計算と比べ、どの領域の組でも入力と結果の丸めで避けられない誤差より小さい（float32・float64）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。

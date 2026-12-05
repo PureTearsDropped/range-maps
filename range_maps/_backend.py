@@ -109,11 +109,13 @@ def _two_sum(a, b):
 
 
 def _sum_c(terms):
-    """項の和を、丸めの誤差を拾いながら（Ogita–Rump–Oishi の Sum2）。打ち消しても相対精度が残る。"""
-    s, c = terms[0], 0 * terms[0]
+    """項の和を、丸めの誤差を拾いながら（Sum3 相当: 誤差を集める足し算 c + e の丸めももう一段 TwoSum で拾う）。
+    Sum2（c = c + e）だと、c が大きくなった後の小さな e が消える — 分子の項が 10⁹ で結果が 0.07 のような強い打ち消しで
+    相対誤差 10⁻⁴ が残った（レビュー指摘・再現済み）。加減算だけで、割り算はいらない。"""
+    s, c, d = terms[0], 0 * terms[0], 0 * terms[0]
     for x in terms[1:]:
-        s, e = _two_sum(s, x); c = c + e
-    return s + c
+        s, e = _two_sum(s, x); c, h = _two_sum(c, e); d = d + h
+    return (s + c) + d
 
 
 def _dot2(a, b, c, d):
