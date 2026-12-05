@@ -427,6 +427,13 @@ def test_zero_kinds():
     assert P.add_k(*N([[3, 1, 0, 0]]), *N([[-3, -1, 0, 0]]))[1][0] == P.NORMAL                         # ちょうどの打ち消し
     nbb = P.mul_k(*N([[-1e30, 0, 0, 0]]), *big)
     assert P.add_k(*bb, *nbb)[1][0] == P.UNDETERMINED and P.add_k(*bb, *one)[1][0] == P.ROUNDED_INF
+    # 同じ向きの ∞ + ∞ は ∞（向きも保つ）、直交する ∞ どうしも ∞
+    inf_x, inf_y, k0 = np.array([[1.0, 0, 0, 0, 0]]), np.array([[0, 1.0, 0, 0, 0]]), np.zeros(1, int)
+    assert np.allclose(P.add(inf_x, inf_x), inf_x) and P.add_k(inf_x, k0, inf_x, k0)[1][0] == P.ROUNDED_INF
+    assert np.allclose(P.add(inf_x, inf_y)[..., -1], 0) and np.allclose(P.add(inf_x, inf_y)[0, :2], [2 ** -0.5, 2 ** -0.5])
+    N_ = np.array([[0, 0, 0, 0, 1.0]]); one4 = rm.lift(np.array([[1.0, 0, 0, 0]]))                  # ちょうど北極（∞, 向きなし）
+    assert np.allclose(rm.lift_add(N_, one4), N_) and np.allclose(rm.lift_mul(N_, rm.lift(np.array([[2.0, 0, 0, 0]]))), N_)
+    assert np.allclose(rm.lift_add(N_, N_), N_) and np.allclose(P.unproj(P.proj_of_lift(N_)), 0)      # 読み戻しは a/0 = 0（lift_outside が 1）
 
 
 if __name__ == '__main__':

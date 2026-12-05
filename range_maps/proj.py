@@ -76,6 +76,8 @@ def proj_of_lift(L):
     north = h > 0
     w = _where(xp, north, _safe_div(xp, an, nn) * (1 + h), a)
     s = _where(xp, north, m * nn, 1 - h)
+    pole = north & (m == 0)                                                     # ちょうど北極（∞, 向きなし）は実軸の向きの ∞
+    w = _where(xp, pole, _cat(xp, [xp.ones_like(w[..., :1]), xp.zeros_like(w[..., 1:])]), w)
     return normalize(_cat(xp, [w, s]))
 
 
@@ -85,8 +87,10 @@ def logsize(P):
 
 
 def add(P1, P2):
+    """(w₁s₂ + w₂s₁, s₁s₂)。両方が ∞（s = 0）なら (w₁ + w₂, 0)（同じ向きの ∞ + ∞ は ∞; ちょうど逆向きだけ (0, 0)）。"""
     xp = _xp(P1); (w1, s1), (w2, s2) = _split(P1), _split(P2)
-    return normalize(_cat(xp, [w1 * s2 + w2 * s1, s1 * s2]))
+    both = (s1 == 0) & (s2 == 0)
+    return normalize(_cat(xp, [_where(xp, both, w1 + w2, w1 * s2 + w2 * s1), s1 * s2]))
 
 
 def mul(P1, P2, gammas=None):
@@ -189,8 +193,9 @@ def add_k(P1, k1, P2, k2):
     xp = _xp(P1); (w1, s1), (w2, s2) = _split(P1), _split(P2)
     _, i1, k1 = _kind_of(xp, P1, k1); _, i2, k2 = _kind_of(xp, P2, k2)
     m = xp.maximum(s1, s2); r1, r2 = _safe_div(xp, s1, m), _safe_div(xp, s2, m)
-    w = w1 * r2 + w2 * r1; s = s1 * r2
-    both_inf = i1 & i2; wz = (_amax(xp, w) == 0)[..., 0]
+    both_inf = i1 & i2
+    w = _where(xp, both_inf[..., None], w1 + w2, w1 * r2 + w2 * r1); s = s1 * r2     # ∞ + ∞ は向きを足す
+    wz = (_amax(xp, w) == 0)[..., 0]
     k = xp.where(k1 > k2, k1, k2)
     k = xp.where(i1 | i2, xp.full_like(k, ROUNDED_INF), xp.where((k1 == NORMAL) & (k2 == NORMAL), xp.full_like(k, NORMAL), k))
     k = xp.where(both_inf & wz, xp.full_like(k, UNDETERMINED), k)

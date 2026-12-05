@@ -136,7 +136,9 @@ def _to_proj(xp, a, h):
     north = h > 0
     w = _where(xp, north, _safe_div(xp, an, nn) * (1 + h), a)
     s_ = _where(xp, north, r, 1 - h)
-    return w, s_
+    pole = north & (r == 0)                                                     # ちょうど北極: 向きがないので実軸の向きの ∞（arg 0 = 0 と同じ約束）
+    e0 = _cat(xp, [xp.ones_like(w[..., :1]), xp.zeros_like(w[..., 1:])])
+    return _where(xp, pole, e0, w), s_
 
 
 def _renorm(xp, w, s_):
@@ -164,7 +166,8 @@ def lift_add(L1, L2):
     (a1, h1), (a2, h2) = _split(L1), _split(L2); xp = _xp(L1)
     w1, s1 = _renorm(xp, *_to_proj(xp, a1, h1)); w2, s2 = _renorm(xp, *_to_proj(xp, a2, h2))
     k = xp.maximum(s1, s2); r1, r2 = _safe_div(xp, s1, k), _safe_div(xp, s2, k)              # (w₁s₂ + w₂s₁, s₁s₂) を大きい s で割ってから
-    return _from_proj(xp, w1 * r2 + w2 * r1, s1 * r2)
+    both = k == 0                                                                             # 両方 ∞（北極）: 向きを足す
+    return _from_proj(xp, _where(xp, both, w1 + w2, w1 * r2 + w2 * r1), s1 * r2)
 
 
 def lift_conj(L):
