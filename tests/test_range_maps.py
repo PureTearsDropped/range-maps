@@ -353,6 +353,39 @@ def test_float32_range():
         assert np.allclose(back.astype(np.float64), zv.astype(np.float64), rtol=1e-6), v
 
 
+# ---------------------------------------------------------------- 射影座標 z = w/s
+def test_proj():
+    from range_maps import proj as P
+    R = np.random.default_rng(9)
+    for M, g in [(4, None), (8, None), (16, None), (8, (-1, -1, 1))]:
+        z1, z2 = R.normal(size=(300, M)) * 3, R.normal(size=(300, M)) * 3; A, B = P.proj(z1), P.proj(z2)
+        assert np.allclose(np.linalg.norm(A, axis=-1), 1)                                          # 割り直し: |w|² + s² = 1
+        assert np.allclose(P.unproj(P.add(A, B)), z1 + z2, atol=1e-12) and np.allclose(P.unproj(P.mul(A, B, g)), rm.cd_prod(z1, z2, g), atol=1e-11)
+        assert np.allclose(P.unproj(P.neg(A)), -z1) and np.allclose(P.unproj(P.conj(A)), rm.cd_conj(z1))
+        assert np.allclose(P.lift_of_proj(P.mul(A, B, g)), rm.lift(rm.cd_prod(z1, z2, g)), atol=1e-12)   # Lift へ割り算なし
+        assert np.allclose(P.unproj(P.proj_of_lift(rm.lift(z1))), z1, atol=1e-12)
+    assert np.allclose(P.lift_of_proj(P.proj(np.zeros((1, 4)))), [[0, 0, 0, 0, -1]])                # 0 → 始まり
+    assert np.allclose(P.lift_of_proj(np.array([[1.0, 0, 0, 0, 0]])), [[0, 0, 0, 0, 1]])              # s = 0 → ∞（北極）
+    # 指数つき（float32 のまま 10¹⁰⁰⁰・10⁻³³⁰）
+    f = np.float32; X, E = P.proj_e(np.array([[1.0, 0, 0, 0]], dtype=f)); T, ET = P.proj_e(np.array([[10.0, 0, 0, 0]], dtype=f))
+    for _ in range(1000): X, E = P.mul_e(X, E, T, ET)
+    assert X.dtype == f and abs(P.logsize_e(X.astype(np.float64), E)[0] / math.log(10) - 1000) < 1e-3
+    S, ES = P.add_e(X, E, X, E); assert abs(P.logsize_e(S.astype(np.float64), ES)[0] / math.log(10) - 1000 - math.log10(2)) < 1e-3
+    Y, EY = P.proj_e(np.array([[1e-30, 0, 0, 0]], dtype=f)); Q = P.proj(np.array([[1e-3, 0, 0, 0]], dtype=f))
+    for _ in range(100): Y, EY = P.mul_e(Y, EY, Q, 0 * EY)
+    assert abs(P.logsize_e(Y.astype(np.float64), EY)[0] / math.log(10) + 330) < 1e-3
+    try:
+        import torch
+    except ImportError:
+        return
+    # 割り直しの最大成分が切り替わる所でも、読み取りの勾配は Lift の勾配と同じ（0 次同次）
+    z = torch.tensor([[1.0, 1.0, 0.3, -0.2]], dtype=torch.float64, requires_grad=True)       # 最大成分が同点
+    o = torch.tensor([[0.4, -0.7, 0.2, 0.9]], dtype=torch.float64)
+    g1 = torch.autograd.grad(P.lift_of_proj(P.mul(P.proj(z), P.proj(o))).sum(), z)[0]
+    g2 = torch.autograd.grad(rm.lift(rm.cd_prod(z, o)).sum(), z)[0]
+    assert torch.allclose(g1, g2, atol=1e-12)
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

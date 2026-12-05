@@ -1,0 +1,145 @@
+# ⚠️ 生成AI使用・要検証 / AI-assisted; verify.
+"""射影座標 — 多元数 z を比 z = w/s（w は多元数, s ≥ 0 は実数）で持ち、内部の計算を有界のまま続ける。
+
+  三つの表し方:   z（元の値） ─ proj ─▶ P = (w, s)（内部の計算・情報の保持） ─ lift_of_proj ─▶ (a, h)（滑らかな読み取り・学習）
+
+  (w, s) と (λw, λs)（λ > 0）は同じ数。演算のたびに 2 段で割り直す: 最大成分で割り（値は変わらない・あふれない）、
+  次に M = √(|w|² + s²) で割る（|w|² + s² = 1）。すると Lift への変換は割り算なしの (a, h) = (2ws, |w|² − s²)。
+
+      演算        射影座標の上で
+      z₁ + z₂     (w₁s₂ + w₂s₁, s₁s₂)
+      z₁ z₂       (w₁w₂, s₁s₂)        w₁w₂ はケイリー＝ディクソンの積（順番・括り方・零因子はそのまま; 分母が実数なので干渉しない）
+      −z, z̄       (−w, s), (w̄, s)
+      0, 1, ∞     (0, 1), (1, 1), (w, 0)
+
+  割り直しの最大成分は切り替わる所で微分できないが、読み取り（Lift, w/s）は (w, s) の 0 次同次関数なので、
+  λ が変わる方向の微分は掛かる相手が 0（オイラーの関係）。入力から出力までの関数は滑らかなままで、autograd の勾配も正しい。
+
+  浮動小数点の範囲の外（float64 で |z| ≳ 10³⁰⁸）まで大きさを保つなら指数つき: z = (w/s)·2^E（E は整数）。
+  w か s が小さくなったら 2 のべき（frexp/ldexp, 丸めなし）で E へ移す。大きさの読み取り log|z| = log|w| − log s + E·log 2 は
+  どこまでも正確。Lift で読む値はそこまで行くと極（±1）に張り付いている（指数が効くのは大きさそのものや unlift が要るとき）。
+numpy と torch のどちらでも動く。
+"""
+import math
+from ._backend import _xp, _where, _cat, _norm, _safe_div
+from .hyper import cd_prod, cd_conj
+
+SHIFT = 64                                                             # 指数つきで E へ移す単位（2^64）
+
+
+def _amax(xp, a):
+    m = xp.abs(a)
+    return (m.amax(-1, keepdim=True) if xp.__name__ == 'torch' else m.max(-1, keepdims=True))
+
+
+def _dot(xp, u, v):
+    return (u * v).sum(-1, keepdim=True) if xp.__name__ == 'torch' else (u * v).sum(-1, keepdims=True)
+
+
+def _split(P):
+    return P[..., :-1], P[..., -1:]
+
+
+def normalize(P):
+    """最大成分で割ってから √(|w|² + s²) で割る（|w|² + s² = 1）。表す数は変わらない。"""
+    xp = _xp(P)
+    P = _safe_div(xp, P, _amax(xp, P))
+    return _safe_div(xp, P, xp.sqrt(_dot(xp, P, P)))
+
+
+def proj(z):
+    """z → (z, 1) を割り直したもの。"""
+    xp = _xp(z); return normalize(_cat(xp, [z, xp.ones_like(z[..., :1])]))
+
+
+def unproj(P):
+    """(w, s) → z = w/s（s = 0 は ∞ で、a/0 = 0 の規約で 0 と読む）。"""
+    xp = _xp(P); w, s = _split(P); return _safe_div(xp, w, s)
+
+
+def lift_of_proj(P):
+    """(w, s) → (a, h) = (2ws, |w|² − s²)（割り直した後なので割り算なし）。"""
+    xp = _xp(P); w, s = _split(normalize(P))
+    return _cat(xp, [2 * w * s, _dot(xp, w, w) - s * s])
+
+
+def proj_of_lift(L):
+    """(a, h) → (w, s)。南側 (h ≤ 0) は (a, 1 − h)、北側は (向き·(1 + h), |a|)（桁落ちしない書き方を場所で選ぶ）。"""
+    xp = _xp(L); a, h = L[..., :-1], L[..., -1:]
+    m = _amax(xp, a); an = _safe_div(xp, a, m); nn = _norm(xp, an)[..., None]
+    north = h > 0
+    w = _where(xp, north, _safe_div(xp, an, nn) * (1 + h), a)
+    s = _where(xp, north, m * nn, 1 - h)
+    return normalize(_cat(xp, [w, s]))
+
+
+def logsize(P):
+    """log|z| = log|w| − log s（s = 0 で +∞、w = 0 で −∞）。"""
+    xp = _xp(P); w, s = _split(P); return xp.log(_norm(xp, w)) - xp.log(s[..., 0])
+
+
+def add(P1, P2):
+    xp = _xp(P1); (w1, s1), (w2, s2) = _split(P1), _split(P2)
+    return normalize(_cat(xp, [w1 * s2 + w2 * s1, s1 * s2]))
+
+
+def mul(P1, P2, gammas=None):
+    xp = _xp(P1); (w1, s1), (w2, s2) = _split(P1), _split(P2)
+    return normalize(_cat(xp, [cd_prod(w1, w2, gammas), s1 * s2]))
+
+
+def neg(P):
+    xp = _xp(P); return _cat(xp, [-P[..., :-1], P[..., -1:]])
+
+
+def conj(P):
+    xp = _xp(P); return _cat(xp, [cd_conj(P[..., :-1]), P[..., -1:]])
+
+
+# ---------------------------------------------------------------- 指数つき: z = (w/s)·2^E
+def _pow2(xp, e, like):
+    return xp.ldexp(xp.ones_like(like), e) if xp.__name__ == 'torch' else __import__('numpy').ldexp(xp.ones_like(like), e)
+
+
+def rebalance(P, E):
+    """w か s が 2^−SHIFT より小さければ 2^SHIFT 倍して E を動かす（丸めなし）。値 (w/s)·2^E は変わらない。"""
+    xp = _xp(P); w, s = _split(P); wm = _amax(xp, w)
+    small_s = (s < 2.0 ** -SHIFT) & (s > 0); small_w = (wm < 2.0 ** -SHIFT) & (wm > 0)
+    k = SHIFT * (small_s.astype(int) if xp.__name__ != 'torch' else small_s.long())[..., 0] \
+        - SHIFT * (small_w.astype(int) if xp.__name__ != 'torch' else small_w.long())[..., 0]
+    f = _pow2(xp, k[..., None], s)                                        # small_s: s を 2^SHIFT 倍し E を +SHIFT（z = w/(s 2^S)·2^{E+S}）
+    s = _where(xp, small_s, s * f, s); w = _where(xp, small_w, w / f, w)
+    return normalize(_cat(xp, [w, s])), E + k
+
+
+def proj_e(z):
+    xp = _xp(z); P = proj(z); E = (xp.zeros(z.shape[:-1], dtype=xp.int64) if xp.__name__ == 'torch' else xp.zeros(z.shape[:-1], dtype=int))
+    return rebalance(P, E)
+
+
+def logsize_e(P, E):
+    return logsize(P) + E * math.log(2.0)
+
+
+def mul_e(P1, E1, P2, E2, gammas=None):
+    xp = _xp(P1); (w1, s1), (w2, s2) = _split(P1), _split(P2)
+    P = _cat(xp, [cd_prod(w1, w2, gammas), s1 * s2])
+    return rebalance(normalize(P), E1 + E2)
+
+
+def add_e(P1, E1, P2, E2):
+    """指数をそろえてから足す（差が大きすぎる側は浮動小数点の中で 0 に落ちる = 正しい丸め）。"""
+    xp = _xp(P1); E = xp.maximum(E1, E2)
+    (w1, s1), (w2, s2) = _split(P1), _split(P2)
+    d1, d2 = (E1 - E)[..., None], (E2 - E)[..., None]                     # ≤ 0
+    w1 = w1 * _pow2(xp, d1, s1); w2 = w2 * _pow2(xp, d2, s2)
+    P = _cat(xp, [w1 * s2 + w2 * s1, s1 * s2])
+    return rebalance(normalize(P), E)
+
+
+def lift_of_proj_e(P, E):
+    """指数つきの Lift の読み取り（E が大きいと極に張り付く）。E を w か s へ戻してから読む。"""
+    xp = _xp(P); w, s = _split(P)
+    f = _pow2(xp, xp.abs(E)[..., None], s); pos = (E > 0)[..., None]
+    w2 = _where(xp, pos, w, w / f); s2 = _where(xp, pos, s / f, s)        # E > 0: z が大きい → s を小さく
+    return lift_of_proj(_cat(xp, [w2, s2]))

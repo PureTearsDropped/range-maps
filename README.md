@@ -162,6 +162,29 @@ Other ways to carry a direction, for comparison:
 | `polar_g(z) = z·log(1 + 1/\|z\|)` | yes, [0, 1) | **no** (Jacobian grows like log(1/\|z\|)) | |
 | `Stereo` | direction only | yes | v = Im z/(\|z\| + Re z), \|v\| = tan(φ/2); the same sphere as `lift` |
 
+### Projective form (`proj`)
+
+Three representations with separate jobs: z (the mathematical value) → **(w, s)** with z = w/s
+(bounded internal arithmetic that keeps information) → **Lift** (smooth geometric reading,
+learning). (w, s) and (λw, λs) are the same number; after every operation the pair is rescaled in
+two steps — by its largest component (value unchanged, no overflow), then by √(|w|² + s²) — so that
+|w|² + s² = 1 and the Lift is division-free: (a, h) = (2ws, |w|² − s²).
+
+| op | on (w, s) |
+| --- | --- |
+| z₁ + z₂ (`proj.add`) | (w₁s₂ + w₂s₁, s₁s₂) |
+| z₁z₂ (`proj.mul`) | (w₁w₂, s₁s₂) — Cayley–Dickson product; order, bracketing and zero divisors untouched (the denominator is real) |
+| −z, z̄ | (−w, s), (w̄, s) |
+| 0, 1, ∞ | (0, 1), (1, 1), (w, 0) |
+
+The max-rescaling is not differentiable where the largest component switches, but every reading
+(Lift, w/s) is homogeneous of degree 0 in (w, s), so the derivative along the rescaling direction
+is multiplied by zero (Euler): the input-to-output function stays smooth and autograd gradients are
+exact (tested at a tie). Beyond the float range, `proj_e`, `mul_e`, `add_e` keep z = (w/s)·2^E with
+an integer E, moving powers of two (no rounding) when w or s gets small: float32 multiplies 10 a
+thousand times and reads log₁₀|z| = 1000 (also 10⁻³³⁰). The Lift reading is pinned to a pole there;
+the exponent matters where the size itself is needed (`logsize_e`, unproj).
+
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
 
 - `PolarMap(row, chart)` maps z = r·e^{iθ} to chart(row(r))·e^{iθ}: the magnitude is mapped, the
@@ -187,7 +210,7 @@ Other ways to carry a direction, for comparison:
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 20 checks (incl. float32 range)
+python tests/test_range_maps.py   # 21 checks (incl. float32 range, projective form)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -238,6 +261,10 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    float32 で 10⁻³⁰〜10³⁸ を往復し、普通の型の積を重ねてもそこまで大きさを保つ。和と一般形の積は同じ関数を射影座標 z = w/s で計算し、
    場所で書き方を変える（南側 (a, 1 − h)・北側 (向き·(1 + h), |a|)）。小さな数を 2 乗しないので float32 の 10⁻³⁰〜10³⁷ で丸め誤差（1e-7）のまま。
    比べのため: `polar_tanh` は掛ける数が [−1, 1) だが出力は有界でない、`polar_g` は有界だが原点で微分できない、`Stereo` は向きだけを立体射影の座標で持つ（lift と同じ球）。
+   **射影座標** `proj`: 三つの表し方の分担 — z（元の値）→ (w, s)（z = w/s, 有界な内部の計算・情報の保持）→ Lift（滑らかな読み取り・学習）。
+   演算のたびに最大成分 → √(|w|² + s²) の 2 段で割り直すので、Lift は割り算なしの (2ws, |w|² − s²)。和 (w₁s₂ + w₂s₁, s₁s₂)・積 (w₁w₂, s₁s₂)
+   （分母が実数なので非可換・非結合・零因子に干渉しない）。最大成分の割り直しは微分できない所があるが、読み取りは 0 次同次なので関数は滑らかで勾配も正しい。
+   指数つき z = (w/s)·2^E で float の範囲の外へも（float32 で 10 を 1000 回掛けて log₁₀|z| = 1000）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。
