@@ -389,7 +389,11 @@ collect the rounding errors are themselves error-free, so a strong cancellation 
 near 0.07 — keeps full precision; additions and subtractions only). At the limit of the float format, a number whose pair has a
 subnormal part is scaled up by a power of two before its products (so the smallest subnormals at both
 ends multiply correctly), scaling down stops before a part would become subnormal unless v exceeds half
-the exponent range, and the split constant and the limits follow the dtype (float16 included). Measured against 1000-digit arithmetic the error stays below the error that rounding
+the exponent range, and the split constant and the limits follow the dtype (float16 included).
+Before each product the two operands' scales are set together (every product is an X part times a
+Y part, so only the sum of the two scales matters): raised until small parts no longer underflow, kept
+below v₁v₂ ≤ 2^(maxexp − 6). The same value written with different scales then gives the same result,
+and distances far below the float range (u normal, v large) are kept. Measured against 1000-digit arithmetic the error stays below the error that rounding
 the inputs and the result already causes, in every pair of regions, in float32 and float64.
 
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
@@ -417,7 +421,7 @@ the inputs and the result already causes, in every pair of regions, in float32 a
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 43 checks (incl. float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
+python tests/test_range_maps.py   # 44 checks (incl. float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -536,6 +540,7 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    打ち消しの起きる所（反対の端どうしの積 = 同じ端どうしの比、真ん中の ⊕）は展開して差を式の中で取り（B − A = 2(v_終わり·e_始まり − v_始まり·e_終わり)）、積は Dekker の方法で誤差なしに分ける。
    和の結果が基準に近いときも同じ: 分子 1 + t₁ + t₂ − 3t₁t₂（`ops.boxplus`・3 領域の和も）と、始まり側＋真ん中の s₁ + 4s₂ − 3s₁s₂ を、誤差なしの積と補正つきの和で（Sum3 相当: 誤差を集める足し算の丸めも拾う; 項が 10⁹ で結果が 0.07 のような強い打ち消しでも精度が残る; 加減算だけ）。
    float の限界では: 対の小さいほうが非正規数の数は、積の前に 2 のべきで大きくする（両端の最小の非正規数どうしの積も正しく）、縮めるのは数が非正規数に落ちない所まで（v が指数の範囲の半分を超えるときを除く）、誤差なしの積の分割定数と上限は型から（float16 も）。
+   積の前に二つの数の倍率をまとめて決める（積はどれも X の成分 × Y の成分なので合計だけが効く）: 小さい成分どうしの積がアンダーフローしない所まで上げ、v₁v₂ ≤ 2^(maxexp − 6) は守る。同じ値を違う倍率で表した数を掛けても結果が同じになり、float の範囲よりずっと小さい距離（u は正規数・v が大きい）も保てる。
    1000 桁の計算と比べ、どの領域の組でも入力と結果の丸めで避けられない誤差より小さい（float32・float64）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。

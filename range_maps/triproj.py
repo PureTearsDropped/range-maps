@@ -3,6 +3,7 @@
 
   r ∈ {−1, 0, 1} は最も近い点、u/v はそこからの符号つきのずれ（tri の s）を比のまま持つ。v は 2 のべきで [½, 2¹⁶) に保つ
   （指数をずらすだけ; 小さくする向きは v が大きすぎるときだけにする — 非正規数の u を右にずらすと丸まるため）。
+  二つの数の倍率は計算の前にまとめて決める（_joint: 積はどれも X の成分 × Y の成分なので合計だけが効く）。
   打ち消しの起きる所（反対の端どうしの積 = 同じ端どうしの比、真ん中の ⊕）は、展開して差を式の中で取り、積は Dekker の方法で誤差なしに分ける（掛け算と足し算だけ）。割り算が要るのは、最後に t や s として読み出すとき（t_of_tp・tri_of_tp）だけ。
 
       対（共通因子 1/v を払った形）  端の領域 (|u|, 2v − |u|)、真ん中 (v − u, v + u)（|u| ≤ v/2 なので桁落ちしない）
@@ -61,7 +62,7 @@ def _renorm(xp, u, v):
     if xp is np and not np.any(e > 0):                                                   # 近道（numpy）: 縮める要素がなければ調整は要らない
         return _pow2(xp, u, e), _pow2(xp, v, e)
     e = _cap(xp, e, xp.abs(u))
-    force = ev - (_B._finfo(v)[1] // 2 - 2)                                             # v が型の範囲の半分を超えるなら、そこまではかならず縮める（あふれ防止）
+    force = ev - (_B._finfo(v)[1] - 4)                                                  # v が型の範囲の近くまで来たら、そこまではかならず縮める（あふれ防止; 二つの数の倍率は _joint で合わせる）
     e = _f(xp, force > e, force, e)
     return _pow2(xp, u, e), _pow2(xp, v, e)
 
@@ -161,7 +162,7 @@ def _from_AB(xp, A, B, um, vm):
     em = _exp2(xp, xp.maximum(A, B)); e = _lazy(xp, em, _big(A))
     if not (xp is np and not np.any(e > 0)):                                             # 近道（numpy）: 縮める要素がなければ調整は要らない
         e = _cap(xp, e, xp.minimum(A, B))
-        force = em - (_B._finfo(A)[1] // 2 - 2); e = _f(xp, force > e, force, e)        # 大きすぎるなら範囲の半分までは縮める
+        force = em - (_B._finfo(A)[1] - 4); e = _f(xp, force > e, force, e)              # 型の範囲の近くまで来たらそこまでは縮める
     A, B = _pow2(xp, A, e), _pow2(xp, B, e)                                              # 小さすぎれば大きくする（丸めなし）
     hi, lo = B >= 3 * A, A >= 3 * B; tot = A + B
     u = _f(xp, hi, -2 * A, _f(xp, lo, 2 * B, um)); v = _f(xp, hi | lo, tot, vm)
@@ -169,17 +170,43 @@ def _from_AB(xp, A, B, um, vm):
 
 
 def _prep(P):
-    """計算の前に: v を型の範囲の半分以下に（あふれ防止）してから、対の小さいほうが非正規数なら大きくする。"""
+    """計算の前に: v を割り直す（小さすぎれば大きく・型の範囲の近くなら縮める）。"""
     u, v, r = P; xp = _xp(u)
-    if xp is np:                                                                         # 近道（numpy）: 調整の要る要素（u が非正規数・v が範囲の外）がなければそのまま
-        tiny = _B._finfo(u)[2]; hi = 2.0 ** _big(v)
-        if not np.any((v >= hi) | (v < 0.5) | ((u != 0) & (np.abs(u) < tiny))):
-            return P
-    u, v = _renorm(xp, u, v); return _lift_P((u, v, r))
+    if xp is np and not np.any((v >= 2.0 ** _big(v)) | (v < 0.5)):                     # 近道（numpy）
+        return P
+    u, v = _renorm(xp, u, v); return u, v, r
+
+
+def _small(P):
+    """その数の成分（対の a・b と、真ん中では u）のうち 0 でない最小のもの。"""
+    u, v, r = P; xp = _xp(u); a, b = _pair(P); big = xp.ones_like(a) * 2 * v
+    m = xp.minimum(_f(xp, a > 0, a, big), _f(xp, b > 0, b, big))
+    return _f(xp, (r == 0) & (u != 0), xp.minimum(m, xp.abs(u)), m)
+
+
+def _joint(X, Y):
+    """二つの数の倍率をまとめて決める。積・和で作る積はどれも「X の成分 × Y の成分」なので、効くのは倍率の合計 k₁ + k₂ だけ。
+    合計は、小さい成分どうしの積が非正規数に落ちない所まで上げる（ただし v₁v₂ が 2^(maxexp − 6) を超えない所まで）、
+    超えていれば下げる。上げるのは v の小さいほうの数に、下げるのは小さい成分が非正規数に落ちない数から先に。
+    同じ値を違う倍率で表した数を掛けても結果が変わらないように（レビュー指摘: 単位元 (0, ½, 0) を掛けると δ/2⁶¹ が消えた）。"""
+    (u1, v1, r1), (u2, v2, r2) = X, Y; xp = _xp(u1); p, maxexp, tiny = _B._finfo(u1)
+    s1, s2 = _small(X), _small(Y)
+    if xp is np:                                                                         # 近道（numpy）: 合計の倍率が 0 になる範囲（境目は型から; 型で表せる数で比べる）
+        et0 = int(np.frexp(np.float64(tiny))[1]); vhi = 2.0 ** ((maxexp - 6) // 2); slo = 2.0 ** ((et0 + p) // 2 + 1)
+        if np.all((v1 < vhi) & (v2 < vhi) & (s1 >= slo) & (s2 >= slo)):
+            return X, Y
+    et = _exp2(xp, tiny * xp.ones_like(u1)); ev1, ev2 = _exp2(xp, v1), _exp2(xp, v2); es1, es2 = _exp2(xp, s1), _exp2(xp, s2)
+    room = (maxexp - 6) - (ev1 + ev2); need = (et + p) - (es1 + es2)
+    K = _f(xp, room < 0, room, xp.minimum(room, xp.maximum(need, xp.zeros_like(need))))
+    up1 = ev1 <= ev2
+    r1d, r2d = xp.maximum(es1 - et, xp.zeros_like(es1)), xp.maximum(es2 - et, xp.zeros_like(es2))   # 下げても非正規数に落ちない幅
+    d1 = -xp.minimum(-K, r1d); d2 = K - d1
+    k1 = _f(xp, K >= 0, _f(xp, up1, K, xp.zeros_like(K)), d1); k2 = _f(xp, K >= 0, _f(xp, up1, xp.zeros_like(K), K), d2)
+    return (_pow2(xp, u1, -k1), _pow2(xp, v1, -k1), r1), (_pow2(xp, u2, -k2), _pow2(xp, v2, -k2), r2)
 
 
 def tp_mul(X, Y):
-    X, Y = _prep(X), _prep(Y)
+    X, Y = _joint(_prep(X), _prep(Y))
     xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair(X), _pair(Y); A, B = a1 * a2, b1 * b2
     (u1, v1, r1), (u2, v2, r2) = X, Y; opp = (r1 * r2) == -1; T1, T2 = _tnum(X), _tnum(Y)
     # 反対の端どうし: B − A = 2(v_終わり·e_始まり − v_始まり·e_終わり)（展開して打ち消しを式の中で済ませ、積は誤差なしに分ける）
@@ -192,11 +219,11 @@ def tp_mul(X, Y):
 
 
 def tp_add(X, Y):
-    X, Y = _prep(X), _prep(Y)
+    X, Y = _joint(_prep(X), _prep(Y))
     xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair(X), _pair(Y); (u1, v1, r1), (u2, v2, r2) = X, Y
     em = _exp2(xp, xp.maximum(a1, a2)); e = _lazy(xp, em, _big(a1))
     if not (xp is np and not np.any(e > 0)):
-        e = _cap(xp, e, xp.minimum(a1, a2)); force = em - (_B._finfo(a1)[1] // 2 - 2); e = _f(xp, force > e, force, e)
+        e = _cap(xp, e, xp.minimum(a1, a2)); force = em - (_B._finfo(a1)[1] - 4); e = _f(xp, force > e, force, e)
     a1s, a2s = _pow2(xp, a1, e), _pow2(xp, a2, e)   # a が小さすぎれば大きくしてから掛ける（丸めなし）
     A, B = a1 * a2s, b1 * a2s + b2 * a1s                                            # (a₁a₂, b₁a₂ + b₂a₁) を同じ 2^(−e) で
     # 真ん中の結果: どちらも真ん中なら ⊞ の分子分母, 始まりの近く＋真ん中は引き算のない形（tri._add_mid に v₁v₂ を掛けたもの）

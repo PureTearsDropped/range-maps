@@ -990,6 +990,25 @@ def test_float16_and_long_chains():
             assert np.all(np.isfinite(P[0])) and np.all(np.isfinite(P[1])) and not np.isnan(rm.t_of_tp(P)).any()
 
 
+
+def test_triproj_scale_invariance():
+    """同じ値を違う倍率で表した数を掛けても結果が同じ（二つの数の倍率をまとめて決める; レビュー指摘: 単位元 (0, ½, 0) で δ/2⁶¹ が消えた）。"""
+    from fractions import Fraction as Fr
+    for dt in (np.float16, np.float32, np.float64):
+        fi = np.finfo(dt); R = np.random.default_rng(14)
+        d = np.nextafter(dt(0), dt(1)); cases = [(d, 2.0 ** (fi.maxexp // 2 - 3), 0)]
+        for _ in range(60):
+            k = R.integers(-(fi.maxexp // 2 - 4), fi.maxexp // 2 - 4); r = int(R.choice([-1, 0, 1])); s = R.uniform(0, 0.45) * 2.0 ** R.integers(-fi.maxexp // 2, 0)
+            s = s if r == -1 else (-s if r == 1 else s * R.choice([-1, 1])); cases.append((s * 2.0 ** k, 2.0 ** k, r))
+        for u, v, r in cases:
+            X = (np.array([u], dt), np.array([v], dt), np.array([r], np.int8)); res = set()
+            for kk in (-5, -1, 0, 1, 7, fi.maxexp // 4):
+                for fn in (rm.tp_mul, rm.tp_div):
+                    P = fn(X, (np.array([0], dt), np.array([2.0 ** kk], dt), np.array([0], np.int8)))
+                    res.add((int(P[2][0]), Fr(float(P[0][0])) / Fr(float(P[1][0]))))
+            assert len(res) == 1, (dt, u, v, r, res)
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

@@ -100,9 +100,14 @@ def _finfo(x):
 
 def _split(a):
     """Veltkamp の分割 a = hi + lo（掛け算と足し算だけ）。分割定数 2^⌈p/2⌉ + 1 は型から（float16 で float64 用の定数を使うとあふれて NaN）。"""
-    p = _finfo(a)[0]
-    c = float(2 ** ((p + 1) // 2) + 1) * a
-    hi = c - (c - a); return hi, a - hi
+    p, maxexp, _ = _finfo(a); xp = _xp(a); sh = (p + 1) // 2
+    big = xp.abs(a) > 2.0 ** (maxexp - sh - 2)                                          # 分割定数を掛けるとあふれる大きな数は、先に 2 のべきで縮めてから（ちょうど）
+    down, up = 2.0 ** -(sh + 2), 2.0 ** (sh + 2)
+    a_s = xp.where(big, a * down, a)
+    c = float(2 ** sh + 1) * a_s
+    hi = c - (c - a_s); lo = a_s - hi
+    z = 0 * a
+    return xp.where(big, xp.where(big, hi, z) * up, hi), xp.where(big, xp.where(big, lo, z) * up, lo)   # 戻す掛け算は縮めた要素だけに
 
 
 def _two_prod(a, b):
