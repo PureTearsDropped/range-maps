@@ -1,5 +1,5 @@
 # ⚠️ 生成AI使用・要検証 / AI-assisted; verify.
-"""例 1: 分布の形で行を選び、中央値・見た端・見た範囲の外がどこへ写るかを見る。"""
+"""例 1: 分布の形で行を選び、中央値・見た端・見た範囲の外が t ∈ [−1, 1) のどこへ来るかを見る。"""
 import os, sys
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -15,7 +15,10 @@ data = {
 for name, d in data.items():
     m, why = rm.suggest(d)
     probe = np.array([np.median(d), d.min(), d.max(), 10 * d.max()])
-    f = m.f(probe)
+    t = m.t(probe)
     print(f'{name}\n  選んだ行: {type(m).__name__} — {why}')
-    print(f'  f(中央値) = {f[0]:.3f}   f(見た最小) = {f[1]:.3f}   f(見た最大) = {f[2]:.3f}   f(見た最大 × 10) = {f[3]:.4f}')
+    print(f'  t(中央値) = {t[0]:+.3f}   t(見た最小) = {t[1]:+.3f}   t(見た最大) = {t[2]:+.3f}   t(見た最大 × 10) = {t[3]:+.5f}')
     print(f'  見た最大 × 10 の outside = {float(m.outside(probe[3:])[0]):.3g}\n')
+
+m = rm.NonNegative(c=2.0)
+print('[0, ∞) の量（基準 2）: x = 0, 1, 2, 4, 1e6 →', np.round(m.t(np.array([0.0, 1, 2, 4, 1e6])), 6), '  ← 0 は −1 に届く・2 が 0・1 には届かない')

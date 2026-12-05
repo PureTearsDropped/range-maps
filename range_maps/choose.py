@@ -3,12 +3,12 @@
 
 経験（玩具の課題での比較）からの目安:
   ・裾が切れる量（一様・J 字形・山の頂上）→ 累積分布（EmpiricalCDF / TailCDF）がよい
-  ・重い裾の量（パレート・新記録が出続ける）→ 分布で写すと疎な裾を押し縮めすぎる。中央値だけで尺度を決める Positive がよい
-  ・ふた山 → 累積分布で写すと一山になり、山が半々なら谷が f = 2（どちらとも言えない）に来る
+  ・重い裾の量（パレート・新記録が出続ける）→ 分布で写すと疎な裾を押し縮めすぎる。中央値だけで尺度を決める NonNegative がよい
+  ・ふた山 → 累積分布で写すと一山になり、山が半々なら谷が基準 t = 0（どちらとも言えない）に来る
 これは決まりではなく目安。suggest は理由も返す。
 """
 import numpy as np
-from .rows import gpd_pwm, Positive, TailCDF, EmpiricalCDF, RealLine
+from .rows import gpd_pwm, NonNegative, TailCDF, EmpiricalCDF, RealLine
 
 
 def tail_shape(data, side='hi', tail=0.1):
@@ -39,7 +39,7 @@ def suggest(data):
     hi, lo = tail_shape(d, 'hi'), tail_shape(d, 'lo')
     valley = find_valley(d)
     if d.min() > 0 and hi['xi'] > 0.1:
-        return Positive().fit(d), f"正の量で上の裾が重い（ξ = {hi['xi']:.2f} > 0, 端は ∞）→ 中央値で尺度を決める Positive"
+        return NonNegative().fit(d), f"正の量で上の裾が重い（ξ = {hi['xi']:.2f} > 0, 端は ∞）→ 中央値で尺度を決める NonNegative"
     if hi['xi'] < 0 and lo['xi'] < 0:
         why = f"両側の裾が切れる（ξ 上 {hi['xi']:.2f}, 下 {lo['xi']:.2f}, 推定した端 [{lo['end']:.3g}, {hi['end']:.3g}]）→ TailCDF"
         if valley is not None: why += f"。ふた山（谷 ≈ {valley:.3g}）: 累積分布で一山になる"

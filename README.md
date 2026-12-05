@@ -2,217 +2,198 @@
 
 ⚠️ 生成AI使用・要検証 / AI-assisted; verify.
 
-Map values of different ranges into one common interval, (1, e), so that every quantity —
-time, magnitude, probability, data with any distribution — sits on the same scale, with the
-reference ("same", "now", "undecided") at **2** and the unseen ends at **1** and **e**.
+Put every quantity on one scale with three fixed points — **a start that is reached, a
+reference, and an end that is never reached** — and read it on [−1, 1):
 
-`f(n) = (1 + 1/n)^n` maps n ∈ (0, ∞) onto (1, e) with f(1) = 2. Each row below decides how a
-quantity becomes n, according to its range. numpy only; every function also accepts torch
-tensors (and is differentiable there).
+```
+n ∈ [0, ∞)        0 = start (reached)    1 = reference    ∞ = end (never reached)
+t = (n − 1)/(n + 1) ∈ [−1, 1)     −1                0                → 1
+```
 
-## Three faces of one value
+The three points are not imposed: [0, ∞) is closed under + and ×, and 0 (additive identity,
+absorbing under ×), 1 (multiplicative identity) and ∞ (not reachable by finitely many + and ×)
+are the points that algebra already has. Multiplication and addition of n stay rational,
+bounded and infinitely differentiable on t, without clipping. numpy only; every function also
+accepts torch tensors (and is differentiable there).
 
-| face | range | role |
-| --- | --- | --- |
-| k | (−∞, ∞) | additive: one step = k + 1 |
-| n = 2^k | (0, ∞) | multiplicative: relations compose exactly here (n·n, k + k) |
-| f = (1 + 1/n)^n | (1, e) | reading: far past → 1, now → 2, far future → e |
+```
+quantity x ──[rows]──▶ n ∈ [0, ∞) ──[charts]──▶ t ∈ [−1, 1) (or another chart)
+                                     [ops]       × and + of n, computed on t
+hypercomplex z ──[lift]──▶ (a, h): h ∈ [−1, 1) carries the size, a the direction;
+                                   products and sums stay on the sphere (up to octonions)
+```
 
-`g = log f ∈ (0, 1)` is what the code mostly works with. The product of two f values is **not**
-the composition of relations (f(2)·f(½) = 3.90 ≠ 4): compose in n/k, read in f.
+The reference is chosen only at the entrance (the row); nothing downstream shifts it.
 
-## Rows (how a range becomes n)
+## 1. Rows: quantity → n (`rows`)
 
-| row | range | n | f = 2 at | f interval |
+| row | range | n | reference (t = 0) | start (t = −1) |
 | --- | --- | --- | --- | --- |
-| `RealLine` | (−∞, ∞) | 2^{s(x − c)} | c (default median; quartiles → k = ±1) | (1, e) |
-| `Positive` | (0, ∞) | x / c | c (default median) | (1, e) |
-| `NonNegative` | [0, ∞) | 1 + x / c | x = 0 | [2, e) |
-| `Probability` | (0, 1) | p / (1 − p) | p = ½ | (1, e) |
-| `Interval(a, b)` | (a, b) | (x − a)/(b − x), scaled at the median | median | (1, e) |
-| `EmpiricalCDF` | data | F / (1 − F) | median | (1, e) |
-| `TailCDF` | data | empirical body + generalized-Pareto tails | median | (1, e) |
+| `RealLine` | (−∞, ∞) | 2^{s(x − c)} | c (default median; quartiles → n = 2^{±1}) | none (beyond −∞) |
+| `NonNegative` | [0, ∞) | x / c | c (default median) | x = 0, reached |
+| `Probability` | [0, 1] | p / (1 − p) | p = ½ | p = 0, reached (p = 1 is the end) |
+| `Interval(a, b)` | [a, b) | (x − a)/(b − x), scaled at the median | median | x = a |
+| `EmpiricalCDF` | data | F / (1 − F) (t = 2F − 1) | median | below the seen minimum |
+| `TailCDF` | data | empirical body + generalized-Pareto tails | median | estimated lower end |
 
-Every row has `g`, `f`, `inverse_g`, `inverse_f` and `outside(x)` — how far `x` is outside the
-range that row declares (0 inside). `EmpiricalCDF` sends anything beyond the seen range to the
-ends; `TailCDF` estimates finite ends from the tail shape (ξ < 0) or keeps ordering beyond the
-maximum when the tail is heavy (ξ ≥ 0).
+Every row has `logn`, `n`, `t`, the inverses `x_of_logn`, `inverse_t`, `to(chart, x)` /
+`from_(chart, y)` for other charts, and `outside(x)` — how far `x` is outside the declared range
+(0 inside). `EmpiricalCDF` sends anything beyond the seen range to the ends; `TailCDF` estimates
+finite ends from the tail shape (ξ < 0) or keeps ordering beyond the maximum (ξ ≥ 0).
 
-`suggest(data)` picks a row with a reason (a rule of thumb from small experiments, not a law):
-bounded tails → `TailCDF`; heavy right tail of a positive quantity → `Positive` (mapping by the
-distribution squeezes a sparse heavy tail too much); two humps → a CDF row (any distribution
-becomes one hump; with equal humps the valley lands near f = 2). `tail_shape` and `find_valley`
-are the pieces. Tail-end estimates are estimates: a normal sample's 10 % tail can look bounded
-(ξ ≈ −0.2), and a J-shaped lower end was estimated at −0.22 for a true 0 (see example 1).
+`suggest(data)` picks a row with a reason (a rule of thumb, not a law): bounded tails →
+`TailCDF`; heavy right tail of a positive quantity → `NonNegative` (mapping by the distribution
+squeezes a sparse heavy tail too much); two humps → a CDF row (any distribution becomes one hump;
+with equal humps the valley lands near t = 0). Tail-end estimates are estimates: a normal
+sample's 10 % tail can look bounded (ξ ≈ −0.2).
 
-## Targets (where log n goes)
+## 2. Charts: n → a reading interval (`charts`)
 
-A row turns a value into log n; a **target** turns log n into a bounded interval (or a circle).
-They are chosen independently: `row.to(target, x)` / `row.from_(target, y)`. The default `f`/`g`
-of every row are `Napier` / `NapierG`.
+Every chart is another coordinate of x = log n; `Tanh` is the default.
 
-| target | map (n = e^x) | ends | self-relation (x = 0) | closed composition inside the target |
+| chart | map | ends | reference | closed composition (× of n) |
 | --- | --- | --- | --- | --- |
+| `Tanh` | (n − 1)/(n + 1) | −1, 1 | 0 | a ⊕ b = (a + b)/(1 + ab) |
+| `ProbabilityChart` | n/(1 + n) | 0, 1 | ½ | pq / (pq + (1−p)(1−q)) (odds product) |
+| `HalfAngle` | 2·arctan(n) | 0, π | π/2 | 2·arctan(tan(θ/2)·tan(φ/2)) |
+| `Cayley` | (n − i)/(n + i) | −1, +1 on the unit circle | −i | via n = i(1+z)/(1−z) |
+| `Arctan` | arctan(log₂ n) | ±π/2 | 0 | none; ends approached like 1/k |
 | `Napier` | (1 + 1/n)^n | 1, e | 2 | none (f·f is not composition) |
 | `NapierG` | n·log(1 + 1/n) | 0, 1 | log 2 | none |
-| `ProbabilityTarget` | n/(1 + n) | 0, 1 | ½ | p ⊕ q = pq / (pq + (1−p)(1−q)) (odds product) |
-| `Tanh` | (n − 1)/(n + 1) = tanh(x/2) | −1, 1 | 0 | a ⊕ b = (a + b)/(1 + ab) (velocity-addition form) |
-| `Arctan` | arctan(k), k = x/ln 2 | ±π/2 | 0 | none; ends approached like 1/k (far values stay apart) |
-| `HalfAngle` | 2·arctan(n) | 0, π | π/2 | θ ⊕ φ = 2·arctan(tan(θ/2)·tan(φ/2)) |
-| `Cayley` | (n − i)/(n + i) = tanh x − i·sech x | −1 (n→0), +1 (n→∞), on the unit circle | −i | via n = i(1+z)/(1−z) |
 
-"Composition" means adding x (multiplying n), i.e. chaining relations. With `ProbabilityTarget`
-and `Tanh` it can be done directly in the target; with `Napier` it cannot, which is why the
-Napier face reads in f and composes in n. `Cayley` turns a positive value into a phase, which is
-what complex relators consume. Every target also has `conjugate(T)` (move a map on x into the
-target; ends never move under translations).
+`convert(y, src, dst)` maps between charts; it is an isomorphism (reference → reference, ends →
+ends, composition kept). Closed forms skip x for probability ↔ tanh (y = 2p − 1), tanh ↔
+half-angle (y = tan(θ/2 − π/4)) and half-angle ↔ Cayley (z = −e^{iθ}). `chart.conjugate(T)` moves
+a map on x into the chart; translations never move the ends.
 
-**Between targets.** All targets are coordinates of the same additive group x = log n, so
-`convert(y, src, dst)` always exists (back to x, then forward) and is an isomorphism: the
-self-relation goes to the self-relation, ends to ends, and composition is preserved. Some pairs
-have closed forms that skip x: probability ↔ tanh `y = 2p − 1`, tanh ↔ half-angle
-`y = tan(θ/2 − π/4)`, half-angle ↔ Cayley `z = −e^{iθ}`. Napier has none (it goes through x).
+## 3. Closed operations on t (`ops`)
 
-## Complex values (`PolarMap`)
+| on n | on t | notes |
+| --- | --- | --- |
+| n₁·n₂ | `oplus`: (t₁ + t₂)/(1 + t₁t₂) | identity 0; −1 absorbs |
+| n₁ + n₂ | `boxplus`: (1 + t₁ + t₂ − 3t₁t₂)/(3 − t₁ − t₂ − t₁t₂) | identity −1; denominator = (1−t₁)(1−t₂) + 2(1 − t₁t₂) > 0 |
+| n^k, k = 1, 2, … | `tpow`: ((1+t)^k − (1−t)^k)/((1+t)^k + (1−t)^k) | positive integer k keeps it smooth at t = −1 |
+| c·n, n + c | `scale(t, c)`, `shift(t, c)` | c > 0 / c ≥ 0 |
+| 1/n | `recip`: −t | swaps start and end, so it leaves [−1, 1) |
 
-Cartesian a + ib closes under addition (two additive faces), polar r·e^{iθ} under
-multiplication (the multiplicative face), and log z = log r + iθ is the additive face of
-multiplication — the form complex relators use. The magnitude r ∈ (0, ∞) can be mapped to an
-interval; the phase θ lives on a circle with no ends and is kept as it is. `PolarMap(row,
-target)` maps z = r·e^{iθ} to w = target(row(r))·e^{iθ}: with `ProbabilityTarget` the plane goes
-into the unit disk (0 → centre, ∞ → rim), with `Napier` into the annulus 1 < |w| < e. Zero has
-no direction: its phase is read as 0 (the reserved `arg 0 = 0`), and in the disk it is the single
-centre point. `mul` multiplies in the mapped space (magnitudes multiply, phases add); `inverse`
-returns z. Only real targets whose lower end is ≥ 0 can carry a radius.
+All but `recip` are rational functions that stay in [−1, 1) and are infinitely differentiable
+there. Why this map: requiring t(1/n) = −t(n) and n₁n₂ ↦ t₁ ⊕ t₂ leaves
+t = (n^k − 1)/(n^k + 1); smoothness at n = 0 needs a positive integer k, and k = 1 is the simplest.
+Only subtraction is missing: with + and × of non-negative numbers every function is increasing in
+each input. Values close to 1 round to 1 in floating point (the end is approached, not reached).
 
-**Split-complex numbers (`SplitPolarMap`, j² = +1).** With light-cone coordinates u = a + b,
-w = a − b, multiplication is componentwise — two multiplicative faces side by side; u/w = e^{2φ}
-is this package's n (a squared Doppler factor) and uw = ρ² the norm. z = ρ·e^{jφ} splits into a
-sector (sign u, sign w), a magnitude ρ and a rapidity φ. Unlike a complex phase, φ lives on a
-line, so it maps to an interval too: the default `Tanh` target gives the velocity v = tanh φ =
-b/a, with ends ±1 = light speed. Points on the light cone (u = 0 or w = 0) are zero divisors; they
-go to the ends (ρ → lower end, v → ±1) and `outside` = 1. This is the 1 + 1 Lorentz boost: the
-`Tanh` target's closed composition (a + b)/(1 + ab) is relativistic velocity addition.
+## 4. Hypercomplex values (`hyper`)
 
-## Quadratic algebras and their split forms (`QuadPolarMap`)
+Vectors have the components on the last axis (index 0 = real part). `cd_prod(x, y, gammas)` is
+the Cayley–Dickson product `(a,b)(c,d) = (ac + γ·d̄b, da + bc̄)` with one sign per doubling (all
+γ = −1: ℂ, ℍ, 𝕆, sedenions; a +1 gives a split form). Same convention as total-arith-cuda's
+`total_core.cd_prod`; no dependency (a test compares the tables when both are present).
 
-Cayley–Dickson doubling `(a,b)(c,d) = (ac + γ·d̄b, da + bc̄)` with one sign γ per step: all
-γ = −1 gives ℂ/ℍ/𝕆/sedenions, a +1 somewhere gives a split form — `(1,)` split-complex,
-`(−1, 1)` split-quaternions ≅ M₂(ℝ), `(−1, −1, 1)` split-octonions. (Same convention as
-total-arith-cuda's `total_core.cd_prod`; no dependency — a test compares the two tables when
-both are present.) For x = a + v the square v² = −q(v) is real, and the sign of q sorts the
-imaginary direction into three kinds:
+**`lift(z) = (a, h) = (2z/(1 + |z|²), (|z|² − 1)/(|z|² + 1))`** puts z on the unit sphere in
+A + 1 dimensions (inverse stereographic projection from the north pole = ∞). The height h is the t
+of n = |z|² — use |z|², not |z|, which is not differentiable at 0. z = 0 → south pole (h = −1,
+reached), |z| = 1 → equator, ∞ → north pole (never reached). a carries the direction and vanishes
+at both poles, where the direction is undefined. Rational in z: bounded, lossless and infinitely
+differentiable everywhere. `unlift(L) = a/(1 − h)` (north pole read as 0 with `lift_outside` = 1).
+Computed through w = 1/(½|z|² + ½), so no NaN even when |z|² overflows.
 
-| q(v) | kind | same plane as | mapped as |
+Operations that stay on the sphere, without leaving the lifted coordinates:
+
+| op | formula | equals | valid for |
 | --- | --- | --- | --- |
-| > 0 | elliptic (rotation) | complex a + i√q | `PolarMap`: magnitude mapped, angle kept |
-| < 0 | hyperbolic (boost) | split-complex a + j√\|q\| | `SplitPolarMap`: magnitude and rapidity mapped; light cone = zero divisors |
-| = 0, v ≠ 0 | parabolic (null) | dual number a + ε\|v\| | magnitude \|a\| and shear \|v\|/a mapped |
+| `lift_mul` | (a₁a₂, h₁ + h₂)/(1 + h₁h₂) | lift(z₁z₂) | A = 1, 2, 4, 8 (ordinary forms) |
+| `lift_add` | D = (1−h₁)(1−h₂), v = a₁(1−h₂) + a₂(1−h₁): (2Dv, \|v\|² − D²)/(\|v\|² + D²) | lift(z₁ + z₂) | any A |
+| `lift_conj`, `lift_neg` | (ā, h), (−a, h) | lift(z̄), lift(−z) | any A |
+| `lift_inv` | (ā, −h) | lift(z⁻¹) | A = 1, 2, 4, 8; swaps start and end |
 
-The direction u is kept. Ordinary forms have only elliptic directions; split forms of dimension
-≥ 4 mix elliptic and hyperbolic ones (split-complex has only j, hence only hyperbolic).
-Multiplication within one plane is preserved; products of different directions generally leave
-the plane.
+The height of `lift_mul` is exactly ⊕ from section 3; the direction is multiplied in order (and,
+for octonions, in the given bracketing). The size part ignores both order and bracketing, the
+direction part carries them. `lift_mul` needs |z₁z₂| = |z₁||z₂|, which holds only for the real,
+complex, quaternion and octonion algebras (Hurwitz); for sedenions and split forms it raises
+`ValueError` (unlift, multiply, lift instead). The denominators vanish only when an input is the
+north pole, which is never reached.
 
-## Directions (`polar_g`, `polar_tanh`, `Lift`, `Stereo`)
+Other ways to carry a direction, for comparison:
 
-For a hypercomplex vector (last axis = components, index 0 = real part) the magnitude and the
-direction can be handled without adding any small constant:
+| | bounded | smooth at 0 | note |
+| --- | --- | --- | --- |
+| `lift` | yes | yes | A + 1 outputs |
+| `polar_tanh(z) = z(\|z\|² − 1)/(\|z\|² + 1)` | **no** (size r\|r² − 1\|/(r² + 1)) | yes | the factor is in [−1, 1), the output is not |
+| `polar_g(z) = z·log(1 + 1/\|z\|)` | yes, [0, 1) | **no** (Jacobian grows like log(1/\|z\|)) | |
+| `Stereo` | direction only | yes | v = Im z/(\|z\| + Re z), \|v\| = tan(φ/2); the same sphere as `lift` |
 
-- `polar_g(z) = z·log(1 + 1/|z|)` maps the magnitude to g(|z|) = |z|·log(1 + 1/|z|) ∈ [0, 1)
-  (`NapierG`) and keeps the direction. Since g(r)/r = log(1 + 1/r), neither ÷|z| nor log|z|
-  appears; at z = 0 the rule a/0 = 0 gives log 1 = 0, so the output is 0. Usable as a network
-  activation. For complex numbers it equals `PolarMap` with `NapierG` and scale 1. It is **not
-  differentiable at z = 0**: the Jacobian grows like log(1/|z|) and the second derivative like
-  1/|z|; torch returns gradient 0 at exactly z = 0, which is the convention, not the limit.
-- `polar_tanh(z) = z·tanh(log|z|) = z·(|z|² − 1)/(|z|² + 1)` multiplies by t ∈ [−1, 1), which
-  sends "starts at 0 (reached), reference 1, ∞ never reached" to −1, 0, 1 (t is the `Tanh` target
-  of |z|²). For |z| < 1 the direction flips. It is a rational function of the components with
-  denominator ≥ 1 and no square root, so it is infinitely differentiable everywhere (≈ −z near
-  the origin). Because the reference |z| = 1 maps to 0, a network can tell "above or below radius
-  1" without a bias term — also in networks that rotate with their input.
-- `Lift` lifts an A-component vector onto the unit sphere in A + 1 dimensions (inverse
-  stereographic projection from the north pole): forward(z) = (2z/(1 + |z|²), (|z|² − 1)/(|z|² + 1)).
-  The height is tanh(log|z|): z = 0 → south pole −1 (reached), |z| = 1 → equator 0, ∞ → north
-  pole 1 (not reached). `inverse` reads the north pole as 0 with `outside` = 1 (a/0 = 0).
-  Infinitely differentiable everywhere. It is the same sphere as `Stereo.to_dir` (height = −the
-  0th component of Stereo, the rest equal). Float limit: the height rounds to 1 for |z| ≳ 1e8 in
-  float64 (≳ 6e3 in float32). Both are computed through w = 1/(½|z|² + ½), so even when |z|²
-  overflows (up to the largest float) neither values nor gradients become NaN.
-- `Stereo` keeps the direction as stereographic coordinates v ∈ ℝ^{M−1}, projected from the
-  point opposite the real axis: n = ((1 − |v|²), 2v)/(1 + |v|²), denominator ≥ 1. |v| = tan(φ/2)
-  with φ the angle from the real axis, and the direction of v is the rotation axis. v = 0 is φ = 0
-  (reachable, f = 1); |v| = 1 is φ = π/2 (orthogonal, the self-relation, f = 2); φ = π is only at
-  |v| = ∞ (unreachable, f → e). |v| is exactly the n of the `HalfAngle` target. `Stereo.g/f`
-  use `g_of_n`, which now returns the ends as values (n = 0 → 0, n = ∞ → 1).
-  `of_vector(z)` = Im z/(|z| + Re z) reads any vector; z = 0 gives v = 0 (as `arg 0 = 0`), and
-  the negative real axis (φ = π) gives v = 0 with `outside` = 1. A network that reads its output's
-  imaginary part directly as v cannot reach φ = π at all.
+## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
 
-## Relators (relations between mapped values)
+- `PolarMap(row, chart)` maps z = r·e^{iθ} to chart(row(r))·e^{iθ}: the magnitude is mapped, the
+  phase kept (0 has phase 0). With `ProbabilityChart` the plane goes into the unit disk, with
+  `Napier` into the annulus 1 < |w| < e. `mul` multiplies in the mapped space.
+- `SplitPolarMap` (j² = +1): light-cone coordinates u = a ± b make multiplication componentwise;
+  z = ρ·e^{jφ} splits into a sector, ρ and the rapidity φ, which lies on a line and maps to an
+  interval (default `Tanh`: v = tanh φ, ends = light speed). The light cone (zero divisors) goes
+  to the ends with `outside` = 1. `Tanh`'s ⊕ is relativistic velocity addition.
+- `QuadPolarMap(M, gammas)`: for x = a + v in a Cayley–Dickson algebra, v² = −q(v) is real; the
+  sign of q sorts the imaginary direction into elliptic (rotation, like ℂ), hyperbolic (boost,
+  like split-complex) and parabolic (null, like dual numbers). Ordinary forms are elliptic only;
+  split forms of dimension ≥ 4 mix elliptic and hyperbolic directions.
 
-- **Self-relation normalization**: `selfnorm_relation(li, lj, e1, e2, lr)` = a(ℓ_i − ℓ_j) + ℓ_r with
-  a = (e1 − e2)/2 — every node's relation to itself is the same (identity relator → n = 1, f = 2);
-  the relator's own offset ℓ_r survives.
-- **Moving a relation between faces is conjugation**, `T^f = φ ∘ T ∘ φ⁻¹`, so composition is kept.
-  `translate_f` (k → k + a) never moves 1 or e and moves 2; `scale_f` (k → e·k) keeps 2, and
-  e < 0 swaps 1 and e (negation).
-- `exceed(f, lo, hi)`: how far a relator's output left the quantity's interval — a sign that the
-  relator is wrong (use `lo = 2` for `NonNegative` quantities).
+## 6. Relators (`relators`)
 
-## Use with other tools
+- `selfnorm_relation(li, lj, e1, e2, lr)` = a(ℓ_i − ℓ_j) + ℓ_r with a = (e1 − e2)/2: every node's
+  relation to itself is the same (identity relator → n = 1, t = 0); the offset ℓ_r survives.
+- `translate(y, a, chart)` (n ↦ e^a·n; on `Tanh` it is t ⊕ tanh(a/2)) keeps the ends and moves the
+  reference; `scale_chart(y, e, chart)` (n ↦ n^e) keeps the reference, and e < 0 swaps the ends.
+- `exceed(y, lo, hi)`: how far a value left its interval — a sign that a relator is wrong.
 
-The rows map real values; they do not depend on any arithmetic library and compose with them.
-For example, total-arith-cuda's `(value, flag)` numbers can carry the mapped values and raise
-their own flags, while `outside`/`exceed` here say whether a value left its range.
+## Run
 
 ```bash
-python tests/test_range_maps.py        # 18 checks (… polar, split-complex, quadratic/split algebras, directions, polar_tanh/Lift, table match with total-arith-cuda if present, torch parity)
-python examples/ex1_rows.py            # where median, seen ends and beyond-range values land, per distribution
-python examples/ex2_faces_and_relators.py
-python examples/ex3_targets.py         # the same values through every target; closed compositions
-python examples/ex4_polar.py           # complex plane into the disk / annulus; multiplication kept
+python tests/test_range_maps.py   # 19 checks
+python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
+python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
+python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t
+python examples/ex4_polar.py      # complex plane into the disk / annulus
+python examples/ex5_lift.py       # lift, and products/sums in lifted coordinates (quaternion, octonion; sedenion fails)
 ```
+
+Version 0.8.0 reorganized the package around this flow (old modules `faces`, `targets`,
+`direction` and the f/g row methods were removed; `Positive` became `NonNegative`, where 0 is the
+reached start, not the reference).
 
 ---
 
 ## これは何か（JP）
 
-値域の違う量を、共通の区間 (1, e) に写す道具です。時刻・大きさ・確率・どんな分布のデータも同じ物差しに乗り、
-基準（同じ・いま・どちらとも言えない）は **2**、見えない端は **1** と **e** に来ます。
+量を「始まり（届く）・基準・終わり（届かない）」の三つの点を持つ一つの物差しに載せ、[−1, 1) で読む道具です。
 
-- **三つの顔**: k（足し算）・n = 2^k（掛け算, 関係を正確に繋げるのはここ）・f = (1 + 1/n)^n（読む顔）。f の積は合成ではない。
-- **値域の行**: 実数 `RealLine`・正の量 `Positive`・[0, ∞) を [2, e) に置く `NonNegative`・確率 `Probability`・区間 `Interval`・
-  累積分布 `EmpiricalCDF`・裾に一般化パレートを当てて端を推定する `TailCDF`。どの行も逆写像と `outside`（値域の外への外れ）を持つ。
-- **写し先** `targets`: 行（値 → log n）とは別に、log n をどの区間へ写すかを選べる。(1, e) のネイピア、(0, 1)（ネイピアの log・確率）、
-  (−1, 1)（tanh）、(−π/2, π/2)（arctan, 端へ 1/k でゆっくり）、(0, π)（半角 2·arctan n）、単位円（ケーリー変換, n → 0 で −1・n → ∞ で +1・自己関係は −i）。
-  自己関係の値は写し先ごとに 2・log 2・½・0・π/2・−i と違うが、どれも基準（n = 1）の像。関係を繋ぐ（n の掛け算）計算が区間の中で閉じるのは
-  確率（オッズの積）・tanh（速度の足し算の形）・半角・ケーリーで、ネイピアは閉じない（だから「繋ぐのは n、読むのは f」）。
-  写し先どうしは `convert(y, src, dst)` で相互に写せる。どれも x = log n の別の座標なので、写像は合成を保つ同型
-  （自己関係 → 自己関係・端 → 端）。閉じた式がある組: 確率 ↔ tanh は y = 2p − 1、tanh ↔ 半角は y = tan(θ/2 − π/4)、半角 ↔ ケーリーは z = −e^{iθ}。
-- **複素数の行** `PolarMap`: 直交形 a + ib は足し算で、極形式 r·e^{iθ} は掛け算で閉じ、log z = log r + iθ が複素数の k の顔（C 型の関係子が使う形）。
-  大きさだけを行と写し先で写し、位相（端のない円の量）はそのまま持つ。確率の写し先なら複素平面が単位円板に（0 → 中心・∞ → 縁）、
-  ネイピアなら円環 1 < |w| < e に。0 には向きがないので位相は 0 と読む（予約語 arg 0 = 0）。写した先の掛け算 `mul` と逆写像を持つ。
-- **分解型複素数の行** `SplitPolarMap`（j² = +1）: 光円錐の座標 u = a + b, w = a − b で掛け算は成分ごと（n の顔が二本）。u/w = e^{2φ} が n（ドップラー因子の 2 乗）。
-  扇形・大きさ ρ・ラピディティ φ に分け、φ は直線の量なので区間へ写せる（既定の tanh で速度 v = tanh φ = b/a、端 ±1 = 光速）。光円錐の上は零因子で、
-  端へ写り outside = 1。tanh の写し先の閉じた合成 (a + b)/(1 + ab) は相対論の速度の足し算＝ 1 + 1 次元のローレンツ変換。
-- **二次代数と分解型** `QuadPolarMap`: Cayley–Dickson の段ごとの符号 γ（全段 −1 で ℂ/ℍ/𝕆/セデニオン、+1 を混ぜると分解型）。x = a + v で v² = −q(v) は実数、
-  q の符号で虚部の向きが三種類: q > 0 は楕円型（回転, 複素数の平面 → 位相はそのまま）、q < 0 は双曲型（ブースト, 分解型複素数の平面 → ラピディティを写す・光円錐は零因子）、
-  q = 0 は放物型（光的, 双対数の平面）。普通の型は楕円だけ、4 次元以上の分解型は楕円と双曲が混ざる。total-arith-cuda と同じ規約（依存せず、両方あれば表の一致をテスト）。
-- **向き** `polar_g`・`polar_tanh`・`Lift`・`Stereo`: 多元数のベクトル（最後の軸 = 成分）を、小さな値を足さずに大きさと向きに分ける。
-  `polar_g(z) = z·log(1 + 1/|z|)` は大きさだけを g(|z|) ∈ [0, 1) に写し向きはそのまま（g(r)/r = log(1 + 1/r) なので ÷|z| も log|z| も出ない;
-  z = 0 は a/0 = 0 で 0、網の活性化に使える。ただし原点では微分できない: ヤコビアンが log(1/|z|) で発散）。
-  `polar_tanh(z) = z·tanh(log|z|) = z·(|z|² − 1)/(|z|² + 1)` は「0 で始まり（届く）・基準 1・∞ は限りなく続く」を −1・0・1 へ移す数を掛ける
-  （|z| < 1 は向きが反転; 有理式で分母 ≥ 1・√ なしなので全域で何回でも微分できる; 基準 1 が 0 なので b なしで半径 1 の上下を作れる）。
-  `Lift` は A+1 次元の単位球へ持ち上げる（高さ = tanh(log|z|): 0 → −1 届く・1 → 0・∞ → 1 届かない; 全域で滑らか; Stereo と同じ球;
-  float64 で |z| ≳ 1e8・float32 で ≳ 6e3 は高さが 1 に丸まり外と読まれる; w = 1/(½|z|² + ½) で計算するので |z|² があふれても浮動小数の最大値まで値・勾配に NaN なし）。`Stereo` は向きを立体射影の座標 v で持つ（射影の中心 = 実軸の逆向き）: |v| = tan(φ/2)、
-  v = 0 が φ = 0（届く, f = 1）、|v| = 1 が直交（自己関係, f = 2）、φ = π は |v| = ∞ にしかない（届かない, f → e）。|v| は写し先 HalfAngle の n そのもの。
-  `g_of_n` は端も値で返す（n = 0 → 0、n = ∞ → 1）。
-- **選び方の目安** `suggest`: 裾が切れる量は累積分布、重い裾の正の量は中央値で尺度を決める `Positive`、ふた山は累積分布で一山に。
-  端の推定は推定でしかない（正規分布の裾が有限に見えることがある）。
-- **関係子の側**: 自己関係 2 への正規化、顔を移すときの共役（端は動かない・2 は伸縮の不動点・負の伸縮は 1 と e の入れ替え = 否定）、
-  関係子を通した値のはみ出し `exceed`。
-- 実数の値域の写像なので、全域算術（total-arith-cuda など）には依存せず、組み合わせて使えます。
+```
+n ∈ [0, ∞)   0 = 始まり（届く）   1 = 基準   ∞ = 終わり（届かない）
+t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
+```
+
+三つの点は外から課したものではありません。[0, ∞) は足し算と掛け算で閉じていて、0（足し算の単位元・掛けると吸い込む）、
+1（掛け算の単位元）、∞（有限回の + と × では作れない）は、この代数がもともと持つ点です。n の掛け算と足し算は、t の上でも
+有理式のまま閉じ、有界で、何回でも微分でき、クリップは要りません。基準合わせは入口（行）でだけ行い、その先では動かしません。
+
+1. **行**（量 → n）: 実数 `RealLine`・[0, ∞) の量 `NonNegative`（0 が始まり）・確率 `Probability`（t = 2p − 1）・区間 `Interval`・
+   累積分布 `EmpiricalCDF`（t = 2F − 1）・裾に一般化パレートを当てて端を推定する `TailCDF`。どの行も逆写像と `outside`（値域の外への外れ）を持つ。
+   `suggest` は分布の形から行を選ぶ目安（決まりではない）。
+2. **座標**（n → 読む区間）: 既定は `Tanh` の t。ほかに確率・半角・ケーリー（単位円）・arctan・ネイピア (1, e)。どれも x = log n の別の座標で、
+   `convert` で相互に写せる（基準 → 基準・端 → 端・合成を保つ同型）。座標の中で n の掛け算が閉じるのは tanh・確率・半角・ケーリー。
+3. **t の上の演算** `ops`: 掛け算 ⊕ = (t₁ + t₂)/(1 + t₁t₂)、足し算 ⊞ = (1 + t₁ + t₂ − 3t₁t₂)/(3 − t₁ − t₂ − t₁t₂)、べき（正の整数）、
+   定数倍・定数足し。逆数 −t だけは始まりと終わりを入れ替えるので [−1, 1) の外に出る。「1/n で符号が反転」「掛け算が ⊕ に閉じる」を満たすのは
+   (n^k − 1)/(n^k + 1) で、n = 0 でも滑らかなのは k が正の整数のとき（いちばん素直なのが k = 1）。足りないのは引き算だけ。
+4. **多元数** `hyper`: ケイリー＝ディクソンの積 `cd_prod`（段ごとの符号 γ, total-arith-cuda と同じ規約・依存なし）。
+   `lift(z) = (2z/(1 + |z|²), (|z|² − 1)/(|z|² + 1))` は A+1 次元の単位球へ。高さ h は n = |z|² の t（|z| ではなく |z|²: |z| は原点で微分できない）、
+   横 a は向きで、向きの決まらない両極で自然に 0。有界・情報を失わない・全域で何回でも微分できる。
+   Lift の座標のまま: 積 `lift_mul` = (a₁a₂, h₁ + h₂)/(1 + h₁h₂)（高さは ⊕、横は積を割るだけ; |z₁z₂| = |z₁||z₂| が要るので実数・複素数・四元数・八元数だけ =
+   フルヴィッツ, セデニオンと分解型では ValueError）、和 `lift_add`（どの次元でも）、共役・符号反転・逆元（逆元は始まりと終わりを入れ替える）。
+   大きさの部分は順番にも括り方にもよらず、向きの部分が両方を持つ。
+   比べのため: `polar_tanh` は掛ける数が [−1, 1) だが出力は有界でない、`polar_g` は有界だが原点で微分できない、`Stereo` は向きだけを立体射影の座標で持つ（lift と同じ球）。
+5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
+   光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
+6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。
+
+0.8.0 でこの流れに沿って整理しました（`faces`・`targets`・`direction` と行の f・g を廃止、`Positive` は 0 を始まりとする `NonNegative` に）。
 
 ## License
 

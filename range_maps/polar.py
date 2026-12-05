@@ -1,19 +1,20 @@
 # ⚠️ 生成AI使用・要検証 / AI-assisted; verify.
-"""複素数の行 — 大きさだけを値域の行と写し先で写し、位相はそのまま持つ。
+"""複素数の行 — 大きさだけを値域の行と座標で写し、位相はそのまま持つ。
 
     z = r·e^{iθ}  →  w = T(row.logn(r))·e^{iθ}
 
   直交形 a + ib は足し算で閉じる（k の顔を二本）、極形式 r·e^{iθ} は掛け算で閉じる（n の顔）、log z = log r + iθ は
   複素数の k の顔。大きさ r ∈ (0, ∞) は区間へ写せるが、位相 θ は円の量で端がないので写さない。
-  写し先を ProbabilityTarget（(0, 1)）にすると複素平面が単位円板に（0 → 中心, ∞ → 縁）、Napier（(1, e)）にすると円環 1 < |w| < e に。
+  座標を Probability（[0, 1)）にすると複素平面が単位円板に（0 → 中心, ∞ → 縁）、Napier（(1, e)）にすると円環 1 < |w| < e に。
+  多元数（四元数・八元数）を有界に持つなら range_maps.hyper.lift（向きと大きさを一緒に滑らかに）。
   0 には向きがない: z = 0 の位相は 0 と読む（予約語 arg 0 = 0）。円板なら 0 は中心の一点に潰れて整合する。
   位相は (−π, π] で読む。
 """
 import math
 import numpy as np
-from .faces import _xp
-from .rows import Positive, _np
-from .targets import Probability as ProbabilityTarget
+from ._backend import _xp, _np
+from .rows import NonNegative
+from .charts import Probability as ProbabilityChart, Tanh
 
 
 def _abs_angle(z):
@@ -29,13 +30,13 @@ def _from_polar(r, th):
 
 
 class PolarMap:
-    """row: 大きさの行（既定 Positive = 中央値で尺度）, target: 大きさの写し先（端が 0 以上の実数の写し先のみ）。"""
+    """row: 大きさの行（既定 NonNegative = 中央値で尺度）, target: 大きさの座標（端が 0 以上の実数の座標のみ）。"""
     def __init__(self, row=None, target=None):
-        self.row = row if row is not None else Positive()
-        self.target = target if target is not None else ProbabilityTarget()
+        self.row = row if row is not None else NonNegative()
+        self.target = target if target is not None else ProbabilityChart()
         lo = self.target.ends[0]
         if isinstance(lo, complex) or lo is None or lo < 0:
-            raise ValueError(f'{self.target.name}: 半径にできるのは端が 0 以上の実数の写し先（Probability・NapierG・Napier・HalfAngle）')
+            raise ValueError(f'{self.target.name}: 半径にできるのは端が 0 以上の実数の座標（Probability・NapierG・Napier・HalfAngle）')
 
     def fit(self, z):
         r = z.abs().detach().cpu().double().numpy() if hasattr(z, 'detach') else np.abs(np.asarray(z))   # 先に絶対値（実数化で虚部を捨てない）
@@ -81,18 +82,17 @@ class SplitPolarMap:
 
          光円錐の座標 u = a + b, w = a − b（掛け算は成分ごと）。扇形 = (sign u, sign w)。
          大きさ ρ = √|u w|、ラピディティ φ = ½ log(|u| / |w|)（未来の円錐の内側では φ = artanh(b/a)）。
-         ρ は行と写し先で、φ は x = 2φ = log(|u|/|w|)（= n の顔: ドップラー因子の 2 乗の log）として実数の写し先で写す。
-         既定の φ の写し先は Tanh → v = tanh φ（速度, 端 ±1 = 光速）。複素数の位相（円）と違い、φ は直線なので区間へ写せる。
+         ρ は行と座標で、φ は x = 2φ = log(|u|/|w|)（ドップラー因子の 2 乗の log）として実数の座標で写す。
+         既定の φ の座標は Tanh → v = tanh φ（速度, 端 ±1 = 光速）。複素数の位相（円）と違い、φ は直線なので区間へ写せる。
          光円錐の上（u = 0 か w = 0）は零因子: ρ は下の端、φ は ±∞（速度 ±1）、outside = 1。
        forward(ab) → (su, sw, R, V)、inverse(su, sw, R, V) → ab、mul（写した先の掛け算: 扇形の符号は掛け・ρ は掛け・φ は足す）。"""
     def __init__(self, row=None, target=None, phi_target=None):
-        from .targets import Tanh
-        self.row = row if row is not None else Positive()
-        self.target = target if target is not None else ProbabilityTarget()
+        self.row = row if row is not None else NonNegative()
+        self.target = target if target is not None else ProbabilityChart()
         self.phi_target = phi_target if phi_target is not None else Tanh()
         lo = self.target.ends[0]
         if isinstance(lo, complex) or lo is None or lo < 0:
-            raise ValueError(f'{self.target.name}: 大きさにできるのは端が 0 以上の実数の写し先')
+            raise ValueError(f'{self.target.name}: 大きさにできるのは端が 0 以上の実数の座標')
 
     @staticmethod
     def lightcone(ab):

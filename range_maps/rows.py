@@ -1,70 +1,51 @@
 # ⚠️ 生成AI使用・要検証 / AI-assisted; verify.
-"""値域ごとの写し方（行）。どの行も「値 x → log n → g = log f ∈ (0, 1)（f ∈ (1, e)）」と、その逆を持つ。
+"""行（row）— 量の値域ごとに、値 x を n ∈ [0, ∞)（0 = 始まり・1 = 基準・∞ = 終わり）へ写す。基準合わせはここだけでする。
 
-値域で写し方を決めると、値の端（見えない所）が n = 0 / ∞（f = 1 / e）に、基準が n = 1（f = 2）に来る。
+    行               値域          n                               基準（n = 1, t = 0）   始まり（n = 0, t = −1）
+    RealLine         (−∞, ∞)      2^{s(x − c)}                    c（既定 中央値）       なし（−∞ の先）
+    NonNegative      [0, ∞)       x / c                           c（既定 中央値）       x = 0（届く）
+    Probability      [0, 1]       p / (1 − p)（オッズ）             p = ½                p = 0（届く）, p = 1 が終わり
+    Interval         [a, b)       (x − a)/(b − x) を中央値で割る    中央値                x = a（届く）
+    EmpiricalCDF     データ        F / (1 − F)                     中央値                見た最小より下
+    TailCDF          データ        真ん中は F, 裾は一般化パレート    中央値                推定した下の端
 
-    行               値域          n の作り方                    基準（f = 2）      f の区間
-    RealLine         (−∞, ∞)      2^{s(x − c)}                   c（既定 中央値）   (1, e)
-    Positive         (0, ∞)       x / c                          c（既定 中央値）   (1, e)
-    NonNegative      [0, ∞)       1 + x / c                      x = 0             [2, e)
-    Probability      (0, 1)       p / (1 − p)                    p = ½             (1, e)
-    Interval         (a, b)       ((x − a)/(b − x)) / 中央値の比   中央値            (1, e)
-    EmpiricalCDF     データ        F / (1 − F)                    中央値            (1, e)
-    TailCDF          データ        真ん中は F, 裾は一般化パレート   中央値            (1, e)
-
-outside(x) は、その量の値域（行が宣言した区間）からどれだけ外か（0 なら内側）を返す — はみ出しの旗の材料。
-numpy と torch のどちらでも動く（fit に渡したデータの型は問わない; 写す配列の型で返す）。
+  どの行も logn(x)・n(x)・t(x)（既定の座標 Tanh: t = (n − 1)/(n + 1) ∈ [−1, 1)）と逆写像 x_of_logn・inverse_t、
+  ほかの座標へは to(chart, x)・from_(chart, y)、値域の外れ outside(x)（0 なら内側, はみ出しの旗の材料）を持つ。
+  numpy と torch のどちらでも動く（fit に渡したデータの型は問わない; 写す配列の型で返す）。
 """
 import math
 import numpy as np
-from .faces import _xp, _clip, _where, g_of_logn, logn_of_g, LOG2
+from ._backend import _xp, _clip, _where, _np, _like
+from .charts import Tanh, LOG2
+from .ops import t_of_n
+
+_T = Tanh()
 
 
 class RangeMap:
     """共通の形。子クラスは logn(x) と x_of_logn(ln) と outside(x) を書く。"""
-    sub = (1.0, math.e)                                                  # この量が使う f の区間
-
     def fit(self, data):
         return self
 
-    def g(self, x):
-        return g_of_logn(self.logn(x))
+    def n(self, x):
+        return _xp(x).exp(self.logn(x))
 
-    def f(self, x):
-        return _xp(x).exp(self.g(x))
+    def t(self, x):
+        """既定の座標: t = (n − 1)/(n + 1) ∈ [−1, 1)。"""
+        return _T.forward(self.logn(x))
 
-    def inverse_g(self, g):
-        return self.x_of_logn(logn_of_g(g))
-
-    def inverse_f(self, f):
-        return self.inverse_g(_xp(f).log(f))
+    def inverse_t(self, t):
+        return self.x_of_logn(_T.inverse(t))
 
     def outside(self, x):
         return x * 0.0
 
-    def to(self, target, x):
-        """値 x を写し先 target（range_maps.targets）へ。既定の f / g は Napier / NapierG と同じ。"""
-        return target.forward(self.logn(x))
+    def to(self, chart, x):
+        """値 x を座標 chart（range_maps.charts）へ。"""
+        return chart.forward(self.logn(x))
 
-    def from_(self, target, y):
-        return self.x_of_logn(target.inverse(y))
-
-
-def _np(data):
-    try:
-        import torch
-        if isinstance(data, torch.Tensor):
-            return data.detach().cpu().double().numpy()
-    except ImportError:
-        pass
-    return np.asarray(data, dtype=np.float64)
-
-
-def _like(v, x):
-    xp = _xp(x)
-    if xp.__name__ == 'torch':
-        return xp.as_tensor(v, dtype=x.dtype, device=x.device)
-    return v
+    def from_(self, chart, y):
+        return self.x_of_logn(chart.inverse(y))
 
 
 class RealLine(RangeMap):
@@ -82,8 +63,9 @@ class RealLine(RangeMap):
     def x_of_logn(self, ln): return ln / (self.s * LOG2) + self.c
 
 
-class Positive(RangeMap):
-    """(0, ∞) の量（大きさ・速さ・倍率）。n = x / c, c = 中央値。重い裾でも裾をつぶしすぎない（e へ 1/x の速さで近づく）。"""
+class NonNegative(RangeMap):
+    """[0, ∞) の量（大きさ・速さ・倍率・個数）。n = x / c, c = 中央値。0 が始まり（届く, t = −1）、c が基準（t = 0）。
+       重い裾でも裾をつぶしすぎない（t → 1 へ 1/x の速さで近づく）。"""
     def __init__(self, c=None):
         self.c = c
 
@@ -91,34 +73,19 @@ class Positive(RangeMap):
         if self.c is None: self.c = float(np.median(_np(data)))
         return self
 
+    def n(self, x):
+        xp = _xp(x); return _clip(xp, x, lo=0.0) / self.c
+    def t(self, x): return t_of_n(self.n(x))                              # 0 で正確に −1（log を通さない）
     def logn(self, x):
         xp = _xp(x); return xp.log(_clip(xp, x, lo=1e-300) / self.c)
     def x_of_logn(self, ln): return self.c * _xp(ln).exp(ln)
     def outside(self, x):
-        xp = _xp(x); return _clip(xp, -x, lo=0.0)                          # x ≤ 0 は値域の外
-
-
-class NonNegative(RangeMap):
-    """[0, ∞) の量。n = 1 + x / c → f ∈ [2, e)。0 が 2（同じ・基準）。2 を下回る値は「負の大きさ」= 値域の外。"""
-    sub = (2.0, math.e)
-
-    def __init__(self, c=None):
-        self.c = c
-
-    def fit(self, data):
-        if self.c is None:
-            d = _np(data); self.c = float(max(np.quantile(d, 0.75) - np.quantile(d, 0.25), 1e-300))   # 広がりで尺度
-        return self
-
-    def logn(self, x):
-        xp = _xp(x); return xp.log1p(_clip(xp, x / self.c, lo=-1 + 1e-15))
-    def x_of_logn(self, ln): return self.c * _xp(ln).expm1(ln)
-    def outside(self, x):
-        xp = _xp(x); return _clip(xp, -x, lo=0.0)
+        xp = _xp(x); return _clip(xp, -x, lo=0.0)                          # x < 0 は値域の外
 
 
 class Probability(RangeMap):
-    """(0, 1) の量（確率・真偽の確からしさ）。n = p / (1 − p)（オッズ）。偽 = 1, どちらとも言えない = 2, 真 = e。"""
+    """[0, 1] の量（確率・真偽の確からしさ）。n = p / (1 − p)（オッズ）。偽 = 始まり（t = −1）, どちらとも言えない = 基準（t = 0）, 真 = 終わり（t → 1）。"""
+    def t(self, p): return 2 * p - 1                                      # t = 2p − 1（閉じた式）
     def logn(self, p):
         xp = _xp(p); q = _clip(xp, p, 1e-300, 1 - 1e-16); return xp.log(q) - xp.log1p(-q)
     def x_of_logn(self, ln):
@@ -128,7 +95,7 @@ class Probability(RangeMap):
 
 
 class Interval(RangeMap):
-    """(a, b) の量。n = ((x − a)/(b − x)) を中央値で割る（中央値 = 2）。"""
+    """[a, b) の量。n = ((x − a)/(b − x)) を中央値で割る（中央値が基準 t = 0, a が始まり）。"""
     def __init__(self, a, b, m=None):
         self.a, self.b, self.m = float(a), float(b), m
 
@@ -148,8 +115,8 @@ class Interval(RangeMap):
 
 
 class EmpiricalCDF(RangeMap):
-    """データの累積分布で写す: n = F / (1 − F)。どんな形の分布も一山になり、中央値が 2 に来る。
-       順位は (i + ½)/N に置く（見た端は 1 / e のすぐ内側）。見た範囲の外: beyond='end' なら端（1 / e）に重ねる、
+    """データの累積分布で写す: n = F / (1 − F)。どんな形の分布も一山になり（t = 2F − 1 は一様）、中央値が基準 t = 0 に来る。
+       順位は (i + ½)/N に置く（見た端は ±1 のすぐ内側）。見た範囲の外: beyond='end' なら端（±1）に重ねる、
        'edge' なら見た端の値で止める。outside は見た範囲からの外れ（見た幅を単位に）。"""
     def __init__(self, beyond='end'):
         self.beyond = beyond
@@ -186,7 +153,7 @@ def gpd_pwm(y):
 
 class TailCDF(EmpiricalCDF):
     """端を分布から推定する累積分布: 真ん中は経験的、上下の裾（既定 10%）に一般化パレート分布。
-       形の母数 ξ < 0 なら有限の端 u − σ/ξ を推定し、そこで F = 0 / 1（f = 1 / e）。ξ ≥ 0 なら端は ∞（裾の形で e に近づく）。
+       形の母数 ξ < 0 なら有限の端 u − σ/ξ を推定し、そこで F = 0 / 1（t = −1 / 1）。ξ ≥ 0 なら端は ∞（裾の形で 1 に近づく）。
        outside は推定した端からの外れ。"""
     def __init__(self, tail=0.1):
         self.tail = tail

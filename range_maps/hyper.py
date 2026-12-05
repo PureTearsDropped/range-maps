@@ -1,0 +1,181 @@
+# ⚠️ 生成AI使用・要検証 / AI-assisted; verify.
+"""多元数（ケイリー＝ディクソンの代数）と、その値を有界に持つ座標 Lift、Lift の座標のまま閉じた演算。
+
+  ベクトルは最後の軸が成分（0 番 = 実部）。成分数 A = 1, 2, 4, 8, 16, …（実数・複素数・四元数・八元数・セデニオン …）。
+
+  cd_prod(x, y, gammas)   (a,b)(c,d) = (ac + γ·d̄b, da + bc̄)。段ごとの符号 γ（既定 全段 −1。+1 を混ぜると分解型）。
+                          total-arith-cuda の total_core.cd_prod と同じ規約（依存はしない）。
+
+  lift(z) = (a, h) = (2z/(1 + |z|²), (|z|² − 1)/(|z|² + 1))       A+1 次元の単位球の上（立体射影の逆, 中心 = 北極 = ∞）
+      h は n = |z|² の t（range_maps.ops）: z = 0 → −1（始まり, 届く）・|z| = 1 → 0（基準）・∞ → 1（届かない）
+      a は向きを持ち、始まりと終わりで 0（向きの決まらない所で自然に消える）。z の有理式で、原点も含めて何回でも微分できる。
+      |z| そのもの（原点で微分できない）ではなく |z|² を n にするのが要点。unlift(L) = a/(1 − h)。
+
+  Lift の座標のまま閉じた演算（どれも有理式で、球の上から出ない）:
+      lift_mul   (a₁, h₁)·(a₂, h₂) = (a₁a₂, h₁ + h₂)/(1 + h₁h₂)        = lift(z₁z₂)。高さは ⊕、横は積を割るだけ
+                 |z₁z₂| = |z₁||z₂| が要るので A = 1, 2, 4, 8 の普通の型だけ（フルヴィッツ）。セデニオン・分解型では ValueError
+      lift_add   D = (1 − h₁)(1 − h₂), v = a₁(1 − h₂) + a₂(1 − h₁) → (2Dv, |v|² − D²)/(|v|² + D²)   = lift(z₁ + z₂)。どの A でも
+      lift_conj  (ā, h) = lift(z̄)        lift_neg (−a, h) = lift(−z)
+      lift_inv   (ā, −h) = lift(z⁻¹)     始まりと終わりを入れ替える（h = −1 → 1）ので、0 では使わない
+  分母 1 + h₁h₂ と |v|² + D² が 0 になるのは、どちらかが北極（∞, 届かない点）のときだけ。
+
+  向きのほかの持ち方（どれも全域では使い分けが要る）:
+      polar_tanh(z) = z·(|z|² − 1)/(|z|² + 1)   掛ける数は [−1, 1) だが、出力の大きさ r|r² − 1|/(r² + 1) は有界でない
+      polar_g(z)    = z·log(1 + 1/|z|)          大きさは [0, 1) に有界だが、原点で微分できない（ヤコビアンが log(1/|z|) で発散）
+      Stereo        向きだけを立体射影の座標 v で（射影の中心 = 実軸の逆向き）。|v| = tan(φ/2)
+numpy と torch のどちらでも動く。
+"""
+from ._backend import _xp, _where, _cat, _norm, _safe_div
+from .charts import g_of_logn
+
+NORMED = (1, 2, 4, 8)                                                  # |pq| = |p||q| と割り算が成り立つ次元（フルヴィッツ）
+
+
+# ---------------------------------------------------------------- ケイリー＝ディクソンの代数
+def cd_conj(x):
+    xp = _xp(x); return _cat(xp, [x[..., :1], -x[..., 1:]])
+
+
+def cd_prod(x, y, gammas=None):
+    """ケイリー＝ディクソンの積（最後の軸が 2^L 成分, gammas は段ごとの ±1, 既定 全段 −1）。"""
+    n = x.shape[-1]
+    if n == 1:
+        return x * y
+    h = n // 2; lvl = h.bit_length() - 1
+    g = -1 if gammas is None else gammas[lvl]; inner = None if gammas is None else gammas[:lvl]
+    a, b, c, d = x[..., :h], x[..., h:], y[..., :h], y[..., h:]
+    xp = _xp(x)
+    return _cat(xp, [cd_prod(a, c, inner) + g * cd_prod(cd_conj(d), b, inner),
+                     cd_prod(d, a, inner) + cd_prod(b, cd_conj(c), inner)])
+
+
+def basis_squares(M, gammas=None):
+    """e_i² の実部（±1）。"""
+    import numpy as np
+    E = np.eye(M)
+    return np.array([cd_prod(E[i], E[i], gammas)[0] for i in range(M)])
+
+
+# ---------------------------------------------------------------- Lift
+def _w(z):
+    """w = 2/(|z|² + 1) を 1/(½|z|² + ½) で（|z|² があふれても値・勾配に NaN を出さない）。"""
+    return 1 / (0.5 * (z * z).sum(-1)[..., None] + 0.5)
+
+
+def lift(z):
+    """z（A 成分）→ (a, h)（A+1 成分, 単位球の上）。"""
+    xp = _xp(z); w = _w(z)
+    return _cat(xp, [z * w, 1 - w])
+
+
+def lift_height(z):
+    """h = (|z|² − 1)/(|z|² + 1)（= n = |z|² の t）。"""
+    return 1 - _w(z)[..., 0]
+
+
+def unlift(L):
+    """(a, h) → z = a/(1 − h)。北極（h = 1, ∞）は a/0 = 0 の規約で 0 と読む（lift_outside が 1）。"""
+    xp = _xp(L)
+    return _safe_div(xp, L[..., :-1], (1 - L[..., -1])[..., None])
+
+
+def lift_outside(L):
+    """北極（h = 1 = ∞, 届かない点）で 1。"""
+    xp = _xp(L); h = L[..., -1]
+    return _where(xp, h == 1, xp.ones_like(h), xp.zeros_like(h))
+
+
+def _split(L):
+    return L[..., :-1], L[..., -1:]
+
+
+def lift_mul(L1, L2, gammas=None):
+    """lift(z₁z₂) を Lift の座標のまま: (a₁a₂, h₁ + h₂)/(1 + h₁h₂)。A = 1, 2, 4, 8 の普通の型だけ。"""
+    A = L1.shape[-1] - 1
+    if A not in NORMED or (gammas is not None and any(g != -1 for g in gammas)):
+        raise ValueError(f'A = {A}, gammas = {gammas}: |z₁z₂| = |z₁||z₂| が成り立たない代数では Lift の座標で掛けられない'
+                         '（普通の型の 1, 2, 4, 8 次元だけ）。unlift して掛けて lift する')
+    (a1, h1), (a2, h2) = _split(L1), _split(L2); xp = _xp(L1); d = 1 + h1 * h2
+    return _cat(xp, [cd_prod(a1, a2) / d, (h1 + h2) / d])
+
+
+def lift_add(L1, L2):
+    """lift(z₁ + z₂) を Lift の座標のまま（どの成分数でも）。"""
+    (a1, h1), (a2, h2) = _split(L1), _split(L2); xp = _xp(L1)
+    D = (1 - h1) * (1 - h2); v = a1 * (1 - h2) + a2 * (1 - h1); s = (v * v).sum(-1, keepdims=True) if xp.__name__ != 'torch' else (v * v).sum(-1, keepdim=True)
+    den = s + D * D
+    return _cat(xp, [2 * D * v / den, (s - D * D) / den])
+
+
+def lift_conj(L):
+    xp = _xp(L); return _cat(xp, [cd_conj(L[..., :-1]), L[..., -1:]])
+
+
+def lift_neg(L):
+    xp = _xp(L); return _cat(xp, [-L[..., :-1], L[..., -1:]])
+
+
+def lift_inv(L):
+    """lift(z⁻¹) = (ā, −h)。A = 1, 2, 4, 8 の普通の型で。始まり（0）は終わり（∞）へ移るので 0 では使わない。"""
+    xp = _xp(L); return _cat(xp, [cd_conj(L[..., :-1]), -L[..., -1:]])
+
+
+# ---------------------------------------------------------------- 向きのほかの持ち方
+def polar_tanh(z):
+    """z·(|z|² − 1)/(|z|² + 1)。掛ける数は [−1, 1)、何回でも微分できるが、出力は有界でない。"""
+    return z - z * _w(z)
+
+
+def polar_g(z):
+    """z·log(1 + 1/|z|)。大きさは [0, 1) に有界、向きはそのまま、z = 0 → 0。原点で微分できない。"""
+    xp = _xp(z)
+    r = _norm(xp, z)[..., None]; nz = r > 0
+    rs = _where(xp, nz, r, xp.ones_like(r))
+    return z * _where(xp, nz, xp.log1p(1.0 / rs), xp.zeros_like(r))
+
+
+def g_of_n(n):
+    """g = n·log(1 + 1/n)。端も値で返す: n = 0 → 0、n = ∞ → 1。"""
+    xp = _xp(n)
+    ok = (n > 0) & (n < float('inf'))
+    ns = _where(xp, ok, n, xp.ones_like(n))
+    return _where(xp, ok, g_of_logn(xp.log(ns)), _where(xp, n > 0, xp.ones_like(n), xp.zeros_like(n)))
+
+
+class Stereo:
+    """向きを立体射影の座標 v ∈ ℝ^{M−1} で持つ（射影の中心 = 実軸の逆向き −1 の点）。
+         v = 0 → φ = 0（実軸の向き, 届く）・|v| = 1 → φ = π/2（直交 = 自己関係）・|v| → ∞ → φ → π（逆向き, 届かない）
+       |v| = tan(φ/2) は座標 HalfAngle の n。lift と同じ球（高さの符号と置き場所だけ違う）。"""
+
+    @staticmethod
+    def to_dir(v):
+        xp = _xp(v); s = (v * v).sum(-1)[..., None]
+        return _cat(xp, [1 - s, 2 * v]) / (1 + s)
+
+    @staticmethod
+    def of_vector(z):
+        """任意のベクトル → v = Im z / (|z| + Re z)。z = 0 は v = 0、負の実軸（φ = π）は v = 0 で outside = 1。"""
+        xp = _xp(z)
+        den = (_norm(xp, z) + z[..., 0])[..., None]
+        return _safe_div(xp, z[..., 1:], den)
+
+    @staticmethod
+    def outside(z):
+        xp = _xp(z); r = _norm(xp, z); den = r + z[..., 0]
+        return _where(xp, (den == 0) & (r > 0), xp.ones_like(r), xp.zeros_like(r))
+
+    @staticmethod
+    def tan_half(v):
+        return _norm(_xp(v), v)
+
+    @staticmethod
+    def angle(v):
+        xp = _xp(v); return 2 * xp.arctan(_norm(xp, v))
+
+    @staticmethod
+    def g(v):
+        return g_of_n(Stereo.tan_half(v))
+
+    @staticmethod
+    def f(v):
+        return _xp(v).exp(Stereo.g(v))

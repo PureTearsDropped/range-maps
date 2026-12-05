@@ -3,7 +3,7 @@
 
   Cayley–Dickson の積 (a,b)(c,d) = (ac + γ·d̄b, da + bc̄)（段ごとの符号 γ = ±1。全段 −1 が ℂ/ℍ/𝕆/セデニオン、
   どこかが +1 なら分解型: (+1) 分解型複素数, (−1, +1) 分解型四元数 ≅ M₂(ℝ), (−1, −1, +1) 分解型八元数）。
-  total-arith-cuda の total_core.cd_prod と同じ規約（依存はしない。両方あるときはテストが表の一致を確かめる）。
+  積は range_maps.hyper.cd_prod（total-arith-cuda の total_core.cd_prod と同じ規約, 依存はしない）。
 
   元 x = a + v（a = 実部, v = 虚部）では v² = −q(v)（実数）。q の符号で虚部の向きが三種類に分かれる:
       q > 0  楕円型（回転）: a + v は複素数 a + i√q と同じ平面 → PolarMap（大きさを写し、位相はそのまま）
@@ -14,30 +14,9 @@
 import math
 import numpy as np
 from .polar import PolarMap, SplitPolarMap
-from .rows import Positive
-from .targets import Probability as ProbabilityTarget, Tanh
-
-
-def cd_conj(x):
-    return np.concatenate([x[..., :1], -x[..., 1:]], -1)
-
-
-def cd_prod(x, y, gammas=None):
-    """Cayley–Dickson の積（最後の軸が 2^L 成分, gammas は段ごとの ±1, 既定 全段 −1）。"""
-    n = x.shape[-1]
-    if n == 1:
-        return x * y
-    h = n // 2; lvl = h.bit_length() - 1
-    g = -1 if gammas is None else gammas[lvl]; inner = None if gammas is None else gammas[:lvl]
-    a, b, c, d = x[..., :h], x[..., h:], y[..., :h], y[..., h:]
-    return np.concatenate([cd_prod(a, c, inner) + g * cd_prod(cd_conj(d), b, inner),
-                           cd_prod(d, a, inner) + cd_prod(b, cd_conj(c), inner)], -1)
-
-
-def basis_squares(M, gammas=None):
-    """e_i² の実部（±1）。q(v) = −Σ_i e_i²·v_i²。"""
-    E = np.eye(M)
-    return np.array([cd_prod(E[i], E[i], gammas)[0] for i in range(M)])
+from .rows import NonNegative
+from .charts import Probability as ProbabilityChart, Tanh
+from .hyper import cd_prod, basis_squares
 
 
 class QuadPolarMap:
@@ -45,8 +24,8 @@ class QuadPolarMap:
     def __init__(self, M, gammas=None, row=None, target=None, tol=1e-12):
         self.M, self.gammas, self.tol = M, gammas, tol
         self.s = basis_squares(M, gammas)                                     # e_i²（e_0² = 1）
-        self.row = row if row is not None else Positive()
-        self.target = target if target is not None else ProbabilityTarget()
+        self.row = row if row is not None else NonNegative()
+        self.target = target if target is not None else ProbabilityChart()
         self.ell = PolarMap(self.row, self.target); self.hyp = SplitPolarMap(self.row, self.target, Tanh())
 
     def q(self, v):

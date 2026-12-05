@@ -1,16 +1,25 @@
 # ⚠️ 生成AI使用・要検証 / AI-assisted; verify.
-"""range_maps — 値域ごとに値を区間 (1, e) へ写す道具（k・n・f の三つの顔、値域の行、分布の扱い、関係子の側）。"""
-from .faces import (LOG2, E, g_of_logn, logn_of_g, dg_dlogn, n_of_k, k_of_n, g_of_n, f_of_n,
-                    g_of_k, f_of_k, n_of_f, k_of_f)
-from .rows import (RangeMap, RealLine, Positive, NonNegative, Probability, Interval,
-                   EmpiricalCDF, TailCDF, gpd_pwm)
-from .choose import tail_shape, find_valley, suggest
-from . import targets
-from .targets import Target, Napier, NapierG, Tanh, Arctan, HalfAngle, Cayley, convert
-from .targets import Probability as ProbabilityTarget
-from .polar import PolarMap, SplitPolarMap, split_mul
-from .direction import polar_g, polar_tanh, Lift, Stereo
-from .quad import QuadPolarMap, cd_prod, basis_squares
-from .relators import (selfnorm_exponents, selfnorm_relation, conjugate, translate_f, scale_f, exceed)
+"""range_maps — 量を「始まり 0（届く）・基準 1・終わり ∞（届かない）」の n にし、t = (n − 1)/(n + 1) ∈ [−1, 1) で読む道具。
 
-__version__ = "0.7.0"
+  入口  rows     量 x → n ∈ [0, ∞)（値域ごとの行。基準合わせはここだけ）
+  座標  charts   n → t ∈ [−1, 1)（既定 Tanh）, ほかに確率・半角・ケーリー・arctan・ネイピア (1, e)。convert で相互に
+  演算  ops      t の上で閉じた n の掛け算 ⊕・足し算 ⊞・べき・定数倍・定数足し
+  多元数 hyper    ケイリー＝ディクソンの積, lift（向きつきで [−1, 1) の高さを持つ単位球）と Lift の座標のまま閉じた積・和
+        polar / quad   複素数・分解型・二次代数の極形式の行
+  道具  choose（行の選び方・端の推定）, relators（自己関係・共役・はみ出し）
+"""
+from . import rows, charts, ops, hyper, polar, quad, choose, relators
+from .rows import RangeMap, RealLine, NonNegative, Probability, Interval, EmpiricalCDF, TailCDF, gpd_pwm
+from .charts import (Chart, Tanh, HalfAngle, Cayley, Arctan, Napier, NapierG, convert, LOG2,
+                     g_of_logn, logn_of_g, dg_dlogn)
+from .charts import Probability as ProbabilityChart
+from .ops import t_of_n, n_of_t, oplus, boxplus, tpow, recip, scale, shift
+from .hyper import (NORMED, cd_prod, cd_conj, basis_squares, lift, lift_height, unlift, lift_outside,
+                    lift_mul, lift_add, lift_conj, lift_neg, lift_inv, polar_tanh, polar_g, g_of_n, Stereo)
+from .polar import PolarMap, SplitPolarMap, split_mul
+from .quad import QuadPolarMap
+from .choose import tail_shape, find_valley, suggest
+from .relators import selfnorm_exponents, selfnorm_relation, translate, exceed
+from .relators import scale as scale_chart
+
+__version__ = "0.8.0"
