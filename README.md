@@ -121,8 +121,12 @@ subtraction. `lift` and `unlift` never form |z|² (for |z| > 1 they work with u 
 measuring |z| after dividing by the largest component), so in float32 they round-trip from 10⁻³⁰ to
 10³⁸, and a chain of ordinary-form products keeps the size up to there (30 products of size-10
 quaternions read back 10³⁰ with relative error 1e-7, while h is exactly 1). `lift_add` and the
-general `lift_mul` build 1 − h from |a|², so in float32 they are exact up to |z| ≈ 10¹³ (relative
-error 1e-7; 1e-3 at 10¹⁴; they break at 10¹⁵) — about 10¹⁰⁰ in float64.
+general `lift_mul` compute the same functions in projective form z = w/s, written differently by
+region — (w, s) = (a, 1 − h) in the south (h ≤ 0) and (direction·(1 + h), |a|) in the north —
+then (w₁s₂ + w₂s₁, s₁s₂) for the sum and (w₁w₂, s₁s₂) for the product, rescaled so the largest
+component is 1, and back by (2ws, |w|² − s²)/(|w|² + s²). Nothing small is squared, so in float32
+both stay at rounding level (relative error ≈ 1e-7) from 10⁻³⁰ to 10³⁷ (same direction, opposite,
+orthogonal sums and sedenion products all measured).
 
 Operations that stay on the sphere, without leaving the lifted coordinates:
 
@@ -231,7 +235,8 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    「掛けてから定数を足す」層は全部 球の上で計算でき、どの途中の値も勾配も有界（クリップなし）。ただし計算する関数は「代数で計算して最後に lift」と同じで、
    変わるのは途中が有界になることで、表せる関数ではない。
    有限精度: 北極の近くで h は 1 に丸まるが、横 a が大きさを持ち、1 − h = |a|²/(1 + h) で引き算なしに出せる。lift・unlift は |z|² を作らないので
-   float32 で 10⁻³⁰〜10³⁸ を往復し、普通の型の積を重ねてもそこまで大きさを保つ。和と一般形の積は float32 で |z| ≲ 10¹³ まで正確。
+   float32 で 10⁻³⁰〜10³⁸ を往復し、普通の型の積を重ねてもそこまで大きさを保つ。和と一般形の積は同じ関数を射影座標 z = w/s で計算し、
+   場所で書き方を変える（南側 (a, 1 − h)・北側 (向き·(1 + h), |a|)）。小さな数を 2 乗しないので float32 の 10⁻³⁰〜10³⁷ で丸め誤差（1e-7）のまま。
    比べのため: `polar_tanh` は掛ける数が [−1, 1) だが出力は有界でない、`polar_g` は有界だが原点で微分できない、`Stereo` は向きだけを立体射影の座標で持つ（lift と同じ球）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。

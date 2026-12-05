@@ -13,8 +13,7 @@
       有限精度: 北極の近く（|z| 大）では h が 1 に丸まるが、横 a ≈ 2z/|z|² は相対精度を保つ。|a|² + h² = 1 なので
       1 − h = |a|²/(1 + h)、1 + h = |a|²/(1 − h) と引き算なしで出せる（_om, _op）。unlift と和・積はこれを使うので、
       h だけを見ると float32 では |z| ≈ 10⁴ で 1 に丸まるが、lift・unlift は |z|² を作らず a から読むので、普通の型の積（簡単な形）を重ねても
-      float32 で 10³⁸ あたりまで大きさを保つ（測定: 10 の 30 乗まで相対 1e-7）。和と一般形の積は 1 − h を |a|² から作るので、
-      float32 では |z| ≲ 10¹³（float64 では ≲ 10¹⁰⁰ ほど）まで正確（測定: 和の相対誤差 1e-7, 10¹⁴ で 1e-3, 10¹⁵ で崩れる）。
+      float32 で 10³⁸ あたりまで大きさを保つ（測定: 10 の 30 乗まで相対 1e-7）。和と一般形の積も射影座標で計算するので同じ範囲まで。
 
   Lift の座標のまま閉じた演算（どれも有理式で、球の上から出ない）:
       lift_mul   どの代数でも: D = (1 − h₁)(1 − h₂), p = a₁a₂（多元数の積）→ (2Dp, |p|² − D²)/(|p|² + D²)   = lift(z₁z₂)
@@ -22,6 +21,8 @@
                  セデニオン・分解型でも一般形で成り立ち、零因子の積（p = 0）は始まり（南極 h = −1）に落ちる
       lift_add   d = ⟨a₁, a₂⟩（向きの交差項）, Q = 3 − h₁ − h₂ − h₁h₂ + 2d →
                  h = (1 + h₁ + h₂ − 3h₁h₂ + 2d)/Q,  a = 2((1 − h₂)a₁ + (1 − h₁)a₂)/Q          = lift(z₁ + z₂)。どの A でも
+      実装は同じ関数を射影座標 z = w/s で計算する（場所で書き方を変える: 南側 (a, 1 − h)・北側 (向き·(1 + h), |a|), 和 (w₁s₂ + w₂s₁, s₁s₂)・
+      積 (w₁w₂, s₁s₂), 毎回 最大成分 1 に割り直す, 戻すのは (2ws, |w|² − s²)/(|w|² + s²)）。小さな数を 2 乗しないので浮動小数点の範囲まで正確
                  d = 0（向きが直交）のとき高さは ops.boxplus（|z|² どうしの足し算）。同じ向きなら大きさが足され、逆向きなら打ち消して始まりへ
       lift_conj  (ā, h) = lift(z̄)        lift_neg (−a, h) = lift(−z)
       lift_inv   (ā, −h) = lift(z⁻¹)     始まりと終わりを入れ替える（h = −1 → 1）ので、0 では使わない
@@ -78,11 +79,12 @@ def _w(z):
 def lift(z):
     """z（A 成分）→ (a, h)（A+1 成分, 単位球の上）。|z| > 1 では u = z/|z|, q = 1/|z| として a = 2uq/(1 + q²), h = (1 − q²)/(1 + q²)
     （|z|² を作らないので float32 でも 3e38 まで a が大きさを持つ; |z| は最大成分で割ってから測る）。"""
-    xp = _xp(z); w = _w(z)
+    xp = _xp(z)
     m = _amax(xp, z); zn = _safe_div(xp, z, m); nn = _norm(xp, zn)[..., None]; r = m * nn
-    q = _safe_div(xp, xp.ones_like(r), r); u = _safe_div(xp, zn, nn); den = 1 + q * q
     big = r > 1
-    return _cat(xp, [_where(xp, big, 2 * u * q / den, z * w), _where(xp, big, (1 - q * q) / den, 1 - w)])
+    zs = _where(xp, big, xp.zeros_like(z), z); w = _w(zs)                      # 小さい側の式は |z| ≤ 1 の値だけで（使わない側をあふれさせない）
+    rb = _where(xp, big, r, xp.ones_like(r)); q = 1 / rb; u = _safe_div(xp, zn, nn); den = 1 + q * q
+    return _cat(xp, [_where(xp, big, 2 * u * q / den, zs * w), _where(xp, big, (1 - q * q) / den, 1 - w)])
 
 
 def lift_height(z):
@@ -127,6 +129,25 @@ def _sq(xp, v):
     return _dot(xp, v, v)
 
 
+# ---- 射影座標 z = w/s（場所で書き方を変える: 南側 (a, 1 − h), 北側 (向き·(1 + h), |a|)）。同じ関数なので滑らかさは変わらない
+def _to_proj(xp, a, h):
+    m = _amax(xp, a); an = _safe_div(xp, a, m); nn = _norm(xp, an)[..., None]; r = m * nn      # r = |a|（最大成分で割ってから）
+    north = h > 0
+    w = _where(xp, north, _safe_div(xp, an, nn) * (1 + h), a)
+    s_ = _where(xp, north, r, 1 - h)
+    return w, s_
+
+
+def _renorm(xp, w, s_):
+    k = xp.maximum(_amax(xp, w), s_)
+    return _safe_div(xp, w, k), _safe_div(xp, s_, k)
+
+
+def _from_proj(xp, w, s_):
+    w, s_ = _renorm(xp, w, s_); ww = _sq(xp, w); den = ww + s_ * s_          # 最大成分が 1 なので den ≥ 1
+    return _cat(xp, [2 * w * s_ / den, (ww - s_ * s_) / den])
+
+
 def lift_mul(L1, L2, gammas=None):
     """lift(z₁z₂) を Lift の座標のまま。普通の型の A = 1, 2, 4, 8 は (a₁a₂, h₁ + h₂)/(1 + h₁h₂)、それ以外は一般形。"""
     A = L1.shape[-1] - 1
@@ -134,16 +155,16 @@ def lift_mul(L1, L2, gammas=None):
     if A in NORMED and (gammas is None or all(g == -1 for g in gammas)):
         d = 1 + h1 * h2
         return _cat(xp, [p / d, (h1 + h2) / d])
-    D = _om(xp, a1, h1) * _om(xp, a2, h2); s = _sq(xp, p); den = s + D * D   # |z₁z₂|² = |p|²/D²（ノルムが掛け算で合成されない代数）
-    return _cat(xp, [2 * D * p / den, (s - D * D) / den])
+    w1, s1 = _renorm(xp, *_to_proj(xp, a1, h1)); w2, s2 = _renorm(xp, *_to_proj(xp, a2, h2))     # 一般形: (w₁w₂, s₁s₂)
+    return _from_proj(xp, cd_prod(w1, w2, gammas), s1 * s2)
 
 
 def lift_add(L1, L2):
     """lift(z₁ + z₂) を Lift の座標のまま（どの成分数でも）。向きの交差項 d = ⟨a₁, a₂⟩ が入る。"""
     (a1, h1), (a2, h2) = _split(L1), _split(L2); xp = _xp(L1)
-    d = _dot(xp, a1, a2); m1, m2, p1, p2 = _om(xp, a1, h1), _om(xp, a2, h2), _op(xp, a1, h1), _op(xp, a2, h2)
-    Q = p1 * m2 + p2 * m1 + m1 * m2 + 2 * d                          # = 3 − h₁ − h₂ − h₁h₂ + 2d（引き算は 2d の打ち消しだけ）
-    return _cat(xp, [2 * (m2 * a1 + m1 * a2) / Q, (p1 * m2 + p2 * m1 - m1 * m2 + 2 * d) / Q])
+    w1, s1 = _renorm(xp, *_to_proj(xp, a1, h1)); w2, s2 = _renorm(xp, *_to_proj(xp, a2, h2))
+    k = xp.maximum(s1, s2); r1, r2 = _safe_div(xp, s1, k), _safe_div(xp, s2, k)              # (w₁s₂ + w₂s₁, s₁s₂) を大きい s で割ってから
+    return _from_proj(xp, w1 * r2 + w2 * r1, s1 * r2)
 
 
 def lift_conj(L):

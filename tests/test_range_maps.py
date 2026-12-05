@@ -338,10 +338,15 @@ def test_float32_range():
     assert L.dtype == f and L[0, -1] == 1                                                             # 高さは 1 に丸まっている
     zz = rm.unlift(L).astype(np.float64)
     assert abs(np.log10(np.linalg.norm(zz)) - 30) < 1e-3 and np.allclose(zz / np.linalg.norm(zz), z / np.linalg.norm(z), atol=1e-4)
-    # 和: 大きさ 1e12 と 2e12 の同じ向き → 3e12、逆向き → 1e12（float32 で; 和は 10¹³ あたりまで）
-    a = np.array([[1e12, 0, 0, 0]], dtype=f)
-    assert abs(np.linalg.norm(rm.unlift(rm.lift_add(rm.lift(a), rm.lift(2 * a)))) / 3e12 - 1) < 1e-5
-    assert abs(np.linalg.norm(rm.unlift(rm.lift_add(rm.lift(-a), rm.lift(2 * a)))) / 1e12 - 1) < 1e-5
+    # 和と一般形の積（射影座標）も float32 の全域で: 大きさ 1e-30 〜 1e37 の同じ向き・逆向き・直交、セデニオンの積
+    for e in (-30, -10, 0, 10, 20, 30, 37):
+        v = 10.0 ** e; a = np.array([[v, 0, 0, 0]], dtype=f); b = np.array([[0, v, 0, 0]], dtype=f)
+        for L, want in [(rm.lift_add(rm.lift(a), rm.lift(2 * a)), 3 * v), (rm.lift_add(rm.lift(-a), rm.lift(2 * a)), v),
+                        (rm.lift_add(rm.lift(a), rm.lift(b)), math.sqrt(2) * v)]:
+            assert L.dtype == f and abs(np.linalg.norm(rm.unlift(L).astype(np.float64)) / want - 1) < 1e-6, e
+        z1 = (R.normal(size=(1, 16)) * math.sqrt(v)).astype(f); z2 = (R.normal(size=(1, 16)) * math.sqrt(v)).astype(f)
+        true = rm.cd_prod(z1.astype(np.float64), z2.astype(np.float64)); got = rm.unlift(rm.lift_mul(rm.lift(z1), rm.lift(z2))).astype(np.float64)
+        assert np.abs(got - true).max() < 1e-6 * np.abs(true).max(), e
     # lift と unlift の往復: float32 で 1e-30 〜 1e38 まで（|z|² を作らない）
     for v in (1e-30, 1e-5, 1.0, 1e5, 1e20, 1e30, 1e38):                                      # |z| が float32 の最大 3.4e38 未満
         zv = np.array([[v, -v / 2, 0, v / 3]], dtype=f); back = rm.unlift(rm.lift(zv))
