@@ -1,5 +1,7 @@
 # range-maps
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24855183.svg)](https://doi.org/10.5281/zenodo.24855183)
+
 ⚠️ 生成AI使用・要検証 / AI-assisted; verify.
 
 Put every quantity on one scale with three fixed points — **a start that is reached, a
@@ -285,7 +287,7 @@ modules `faces`, `targets`, `direction` and the f/g row methods were removed; `P
 `NonNegative`, where 0 is the reached start, not the reference); 1.0.0 added the projective form,
 division, exp/log/powers in lifted coordinates and the calculus module.
 
-To cite, see [CITATION.cff](CITATION.cff).
+To cite, see [CITATION.cff](CITATION.cff) (DOI [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183) for 1.0.0).
 
 ---
 
@@ -354,7 +356,7 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。
 
 1.0.0 が最初の公開版です。0.8.0 でこの流れに沿って整理し（`faces`・`targets`・`direction` と行の f・g を廃止、`Positive` は 0 を始まりとする `NonNegative` に）、
-1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。引用は [CITATION.cff](CITATION.cff) を見てください。
+1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。引用は [CITATION.cff](CITATION.cff) を見てください（1.0.0 の DOI: [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183)）。
 
 ## License
 
