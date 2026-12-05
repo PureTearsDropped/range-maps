@@ -352,7 +352,10 @@ modules `faces`, `targets`, `direction` and the f/g row methods were removed; `P
 division, exp/log/powers in lifted coordinates and the calculus module. 1.0.1 fixes values whose height
 had rounded to a pole being taken for the exact pole (`lift_inv`, `lift_outside`) and an intermediate
 underflow in `proj.add`. 1.1.0 adds the parallel sum, the truth-value reading of the operations and
-signed-basis truth vectors (`signed`).
+signed-basis truth vectors (`signed`): a product inside the box for Cayley–Dickson algebras, any
+group or loop (`table_of`), learnable structure constants and real algebras with negative
+coefficients (`table_signed`); a factored product that keeps size and direction apart; laws of a
+table (`table_laws`); and a smooth sign split (`sv_of(z, beta)`).
 
 To cite, see [CITATION.cff](CITATION.cff): DOI [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182) for all versions (always the latest), [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183) for 1.0.0.
 
@@ -442,7 +445,7 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。
 
 1.0.0 が最初の公開版です。0.8.0 でこの流れに沿って整理し（`faces`・`targets`・`direction` と行の f・g を廃止、`Positive` は 0 を始まりとする `NonNegative` に）、
-1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。1.1.0 で並列の和・演算の真偽値としての読み・符号つき基底の真偽値ベクトル（`signed`）を足しました。引用は [CITATION.cff](CITATION.cff) を見てください（全部の版の DOI: [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182)、1.0.0 の DOI: [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183)）。
+1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。1.1.0 で並列の和・演算の真偽値としての読み・符号つき基底の真偽値ベクトル（`signed`: ケイリー＝ディクソン・任意の群やループ・学習する構造定数・負の係数の実代数の積を箱の中で, 大きさと向きを分けた形の積, 表の法則, 滑らかな符号の分け方）を足しました。引用は [CITATION.cff](CITATION.cff) を見てください（全部の版の DOI: [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182)、1.0.0 の DOI: [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183)）。
 
 ## License
 
