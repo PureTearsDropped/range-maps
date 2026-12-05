@@ -26,4 +26,4 @@ from .choose import tail_shape, find_valley, suggest
 from .relators import selfnorm_exponents, selfnorm_relation, translate, exceed
 from .relators import scale as scale_chart
 
-__version__ = "0.8.0"
+__version__ = "1.0.0"

@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below (record the version or commit ID)."
+type: software
+title: "range-maps: values with a reached start, a reference and an unreached end, read on [−1, 1), with closed arithmetic for scalars and hypercomplex numbers"
+authors:
+  - name: "PureTearsDropped"
+license: 0BSD
+version: "1.0.0"
+date-released: "2026-12-05"
+repository-code: "https://github.com/PureTearsDropped/range-maps"
+abstract: "Tools that put a quantity on one scale with three fixed points — a start that is reached (0), a reference (1) and an end that is never reached (∞) — read as t = (n − 1)/(n + 1) on [−1, 1). Rows map a quantity's range to n (real line, non-negative, probability, interval, empirical and tail-estimated distributions); charts read n (tanh, probability, half-angle, Cayley, arctan, Napier); multiplication, addition, powers, division and reciprocals of n are computed directly on t and stay in [−1, 1) (division by zero follows a/0 = 0). Hypercomplex values (Cayley–Dickson algebras, including split forms) are lifted onto a unit sphere, where products, sums, inverses, exp, log and powers are evaluated without leaving it; a projective form z = w/s with region-dependent formulas keeps float32 at rounding level from 1e-30 to 1e37, an exponent form goes beyond the float range, and kind tags carry rounded zeros and infinities as ranges and mark undetermined results. Calculus with ratios and products (log-derivatives, product integrals, left and right logarithmic derivatives and ordered exponentials) is included. numpy only; every function also accepts torch tensors."
+keywords:
+  - "range mapping"
+  - "bounded arithmetic"
+  - "hypercomplex numbers"
+  - "Cayley–Dickson algebra"
+  - "stereographic projection"
+  - "projective coordinates"
+  - "product integral"
+  - "numerical stability"
