@@ -78,6 +78,7 @@ a map on x into the chart; translations never move the ends.
 | c·n, n + c | `scale(t, c)`, `shift(t, c)` | c > 0 / c ≥ 0 |
 | 1/n | `recip`: −t, but −1 stays −1 | pseudo-inverse (a/0 = 0, Moore–Penrose): never produces the end 1 |
 | n₁/n₂ | `ominus`: (t₁ − t₂)/(1 − t₁t₂), but t₂ = −1 gives −1 | same convention |
+| n₁n₂/(n₁ + n₂) | `parallel`: (t₁ + t₂ + 3t₁t₂ − 1)/(3 + t₁ + t₂ − t₁t₂) | parallel sum; identity 1 (never reached), −1 absorbs |
 
 With the pseudo-inverse convention, ⊕, ⊞, ⊖ and the reciprocal all stay in [−1, 1); they are
 rational and infinitely differentiable except that dividing by exactly the start (t = −1) jumps
@@ -85,6 +86,12 @@ rational and infinitely differentiable except that dividing by exactly the start
 t = (n^k − 1)/(n^k + 1); smoothness at n = 0 needs a positive integer k, and k = 1 is the simplest.
 Only subtraction is missing: with + and × of non-negative numbers every function is increasing in
 each input.
+
+**Read as truth values** (false −1 is reached and certain, 0 is undecided, true 1 is never reached):
+AND = ⊕ (false absorbs), OR = ⊞ (false is the identity), NOT = `recip` (the negation of false is
+false: refuting something does not make its negation true). ⊕ distributes over ⊞ but not the other
+way round, and neither is idempotent: this is a semiring that accumulates evidence, not a Boolean
+algebra. `recip` exchanges ⊞ with `parallel` (a De Morgan form) everywhere except where false enters.
 
 **Finite precision.** Near ±1 the float spacing is constant, so t rounds to 1 for n ≳ 10⁷ in
 float32 (≳ 10¹⁵ in float64): overflow is traded for loss of precision at the ends. Keeping the pair
@@ -251,6 +258,30 @@ side)`: F ← F·e^{ω dx} or e^{Ω dx}·F, midpoint rule, computed in lifted co
 bounded). Ring products and loops (holonomies) are discrete versions of it. Checked against a fine
 RK4 solution of F′ = Fω and F′ = ΩF for a non-commuting quaternion ω (the two sides end 2.5 apart).
 
+### Signed-basis truth vectors (`signed`)
+
+A value with a product of its own that never leaves the box [−1, 1)^{2A}. Count the basis of a
+Cayley–Dickson algebra with signs, +e₀ … +e_{A−1}, −e₀ … −e_{A−1}, and keep one truth value per
+signed basis element ("how much evidence points this way"). The value it stands for is
+z = Σ (n₊ₖ − n₋ₖ) eₖ (`sv_value`; `sv_of` goes back).
+
+| operation | rule |
+| --- | --- |
+| product `sv_mul` | (x·y)_g = ⊞ over a·b = g of (x_a ⊕ y_b): AND along the multiplication table, OR to collect |
+| sum `sv_add` | ⊞ per component |
+| negation `sv_neg` | swap the + and − halves |
+| conjugate `sv_conj` | swap ± of every element except e₀ |
+| unit `sv_one` | 0 on +e₀, false elsewhere |
+
+On n this uses only products and sums of non-negative numbers (the semiring algebra of the signed
+basis loop), so nothing is clipped or renormalised. `sv_value(x·y)` equals the Cayley–Dickson product
+of the values; the product is non-commutative, associative only up to quaternions, distributes over
+the sum, and all-false absorbs. The total Σn is exactly multiplicative, so every vector splits into a
+size and a direction — the distribution of its evidence over the signed basis (`sv_size`, `sv_split`).
+Because the total is multiplicative there are no zero divisors inside the box: the sedenion pair
+(e₁ + e₁₀)(e₄ − e₁₅) keeps four non-false components and cancels only when mapped back with
+`sv_value`. Evidence for both +e and −e (neither direction refuted) is kept as it is.
+
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
 
 - `PolarMap(row, chart)` maps z = r·e^{iθ} to chart(row(r))·e^{iθ}: the magnitude is mapped, the
@@ -289,7 +320,8 @@ modules `faces`, `targets`, `direction` and the f/g row methods were removed; `P
 `NonNegative`, where 0 is the reached start, not the reference); 1.0.0 added the projective form,
 division, exp/log/powers in lifted coordinates and the calculus module. 1.0.1 fixes values whose height
 had rounded to a pole being taken for the exact pole (`lift_inv`, `lift_outside`) and an intermediate
-underflow in `proj.add`.
+underflow in `proj.add`. 1.1.0 adds the parallel sum, the truth-value reading of the operations and
+signed-basis truth vectors (`signed`).
 
 To cite, see [CITATION.cff](CITATION.cff): DOI [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182) for all versions (always the latest), [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183) for 1.0.0.
 
@@ -355,12 +387,20 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    **掛け算の世界の微分・積分** `calculus`（差を比に、和を積に = 非ニュートン微積分・Volterra の積の積分）: スカラーは対数微分 n′/n と積の積分
    （t では「ラピディティの微分」と「⊕ で足し続ける」、[−1, 1) から出ない; この世界の直線は指数関数）。多元数は微分が左右に分かれ（体の側 F⁻¹F′・外の側 F′F⁻¹）、
    積分は順序つきの指数（F ← F e^{ω dx} か e^{Ω dx} F、Lift の座標で有界）。円環の積・ループ（ホロノミー）はこの離散版。非可換な ω で細かい RK4 と照合（左右で 2.5 違う）。
+   **真偽値として読む**: 偽 = −1（確定して届く）・どちらとも言えない = 0・真 → 1（届かない）。AND = ⊕（偽は吸い込む）、OR = ⊞（偽は単位元）、
+   否定 = `recip`（偽の否定は偽 = 反証されたものの裏は真ではない）。⊕ は ⊞ の上で分配し逆は成り立たず、どちらも冪等でない（証拠を積む半環で、ブール代数ではない）。
+   `parallel`（並列の和 n₁n₂/(n₁ + n₂)）と ⊞ は recip で入れ替わる（ド・モルガンの形）が、偽が入った所でだけ崩れる。
+   **符号つき基底の真偽値ベクトル** `signed`: ケイリー＝ディクソン代数の基底を ±e_k と符号つきで別々に数え、それぞれに真偽値（その向きの証拠）を持つ（2A 成分）。
+   積 (x·y)_g = ⊞_{a·b=g}(x_a ⊕ y_b)（積の表に従って AND で掛け OR で集める）・和は成分ごとの ⊞・符号反転は ± の入れ替え。n では正の数の積と和だけなので
+   箱 [−1, 1) から出ない。元の多元数 Σ(n₊ − n₋)e_k に写すと積は元の積と一致し、非可換・結合は四元数まで・分配する。総量 Σn は積でちょうど掛け算になるので、
+   大きさ（総量）と向き（符号つき基底の上の配分）に分かれ（`sv_split`）、箱の中には零因子がない（セデニオンの零因子も箱では成分が残り、写したときに初めて打ち消す）。
+   +e と −e の両方に証拠がある状態もそのまま持てる。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。
 
 1.0.0 が最初の公開版です。0.8.0 でこの流れに沿って整理し（`faces`・`targets`・`direction` と行の f・g を廃止、`Positive` は 0 を始まりとする `NonNegative` に）、
-1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。引用は [CITATION.cff](CITATION.cff) を見てください（全部の版の DOI: [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182)、1.0.0 の DOI: [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183)）。
+1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。1.1.0 で並列の和・演算の真偽値としての読み・符号つき基底の真偽値ベクトル（`signed`）を足しました。引用は [CITATION.cff](CITATION.cff) を見てください（全部の版の DOI: [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182)、1.0.0 の DOI: [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183)）。
 
 ## License
 

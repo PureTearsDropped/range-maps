@@ -578,6 +578,52 @@ def test_rounded_poles_regressions():
         assert abs(P.unproj(P.add(A, A).astype(np.float64))[0, 0] / (2 * v) - 1) < 1e-6, v
 
 
+
+def test_truth_values():
+    """真偽値の読み: AND = ⊕, OR = ⊞, 否定 = recip, 並列 parallel。偽の否定は偽・ド・モルガンは偽でだけ崩れる。"""
+    R = np.random.default_rng(3); x = np.concatenate([[-1.0, 0.0, 0.999], R.uniform(-1, 0.99, 60)])
+    a, b, c = np.meshgrid(x, x[:20], x[:20], indexing='ij')
+    nof = lambda t: (1 + t) / (1 - t)
+    m = (a > -1) & (b > -1)
+    P = rm.parallel(a, b); assert np.all((P >= -1) & (P < 1))
+    na, nb = nof(a)[m], nof(b)[m]; assert np.allclose(nof(P[m]), na * nb / (na + nb))               # 並列の和
+    assert np.all(rm.parallel(-np.ones_like(b), b) == -1) and rm.parallel(np.array(-1.0), np.array(-1.0)) == -1
+    assert np.allclose(rm.oplus(a, rm.boxplus(b, c)), rm.boxplus(rm.oplus(a, b), rm.oplus(a, c)))   # AND は OR の上で分配
+    assert not np.allclose(rm.boxplus(a, rm.oplus(b, c)), rm.oplus(rm.boxplus(a, b), rm.boxplus(a, c)))
+    assert rm.recip(np.array(-1.0)) == -1                                                       # 反証の裏は真ではない
+    assert np.allclose(rm.recip(rm.boxplus(a, b))[m], rm.parallel(rm.recip(a), rm.recip(b))[m])  # ド・モルガン（t > −1）
+    assert rm.recip(rm.boxplus(np.array(-1.0), np.array(0.5))) != rm.parallel(rm.recip(np.array(-1.0)), rm.recip(np.array(0.5)))
+
+
+def test_signed():
+    """符号つき基底の真偽値ベクトル: 箱で閉じる・元の多元数の積と一致・総量が掛け算・零因子なし・torch。"""
+    R = np.random.default_rng(4)
+    for A in (4, 8, 16):
+        x, y, w = (R.uniform(-1, 0.6, (50, 2 * A)) for _ in range(3))
+        xy = rm.sv_mul(x, y); assert np.all((xy >= -1) & (xy < 1))
+        assert np.allclose(rm.sv_value(xy), rm.cd_prod(rm.sv_value(x), rm.sv_value(y)), rtol=1e-10, atol=1e-10)
+        assert not np.allclose(xy, rm.sv_mul(y, x))
+        assert np.allclose(rm.sv_mul(xy, w), rm.sv_mul(x, rm.sv_mul(y, w))) == (A == 4)          # 結合は Q₈ だけ
+        assert np.allclose(rm.sv_mul(x, rm.sv_add(y, w)), rm.sv_add(xy, rm.sv_mul(x, w)))
+        assert np.allclose(rm.sv_mul(rm.sv_one(A), x), x) and np.allclose(rm.sv_mul(x, rm.sv_one(A)), x)
+        assert np.all(rm.sv_mul(-np.ones(2 * A), x) == -1)
+        assert np.allclose(rm.sv_size(xy), rm.oplus(rm.sv_size(x), rm.sv_size(y)))              # 総量は積でちょうど掛け算
+        assert np.allclose(rm.sv_value(rm.sv_neg(x)), -rm.sv_value(x))
+        assert np.allclose(rm.sv_value(rm.sv_conj(x)), rm.cd_conj(rm.sv_value(x)))
+        z = R.normal(size=(5, A)); assert np.allclose(rm.sv_value(rm.sv_of(z)), z)
+        s, d = rm.sv_split(x); assert np.allclose(d.sum(-1), 1) and np.allclose(s, rm.sv_size(x))
+    a = -np.ones(32); a[1] = a[10] = 0.0; b = -np.ones(32); b[4] = 0.0; b[16 + 15] = 0.0           # セデニオンの零因子 (e₁ + e₁₀)(e₄ − e₁₅)
+    ab = rm.sv_mul(a, b); assert (ab > -1).sum() == 4 and np.abs(rm.sv_value(ab)).max() < 1e-12
+    s, d = rm.sv_split(-np.ones(8)); assert s == -1 and np.all(d == 0)
+    try:
+        import torch
+    except ImportError:
+        return
+    xt = torch.tensor(R.uniform(-1, 0.6, (3, 16)), requires_grad=True); yt = torch.tensor(R.uniform(-1, 0.6, (3, 16)))
+    out = rm.sv_mul(xt, yt); out.sum().backward()
+    assert torch.allclose(out, torch.as_tensor(rm.sv_mul(xt.detach().numpy(), yt.numpy()))) and torch.isfinite(xt.grad).all()
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

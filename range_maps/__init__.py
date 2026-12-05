@@ -7,18 +7,20 @@
   多元数 hyper    ケイリー＝ディクソンの積, lift（向きつきで [−1, 1) の高さを持つ単位球）と Lift の座標のまま閉じた積・和
         calculus 掛け算の世界の微分・積分（対数微分・積の積分・左右の対数微分・順序つきの指数）
         proj     射影座標 z = w/s（内部の計算を有界に; 2 段の割り直し; Lift へ割り算なし; 指数つきで float の範囲の外へも）
+        signed   符号つき基底の真偽値ベクトル（多元数の積を持ち [−1, 1) の箱から出ない半環代数, 大きさ = 総量と向き = 配分に分かれる）
         polar / quad   複素数・分解型・二次代数の極形式の行
   道具  choose（行の選び方・端の推定）, relators（自己関係・共役・はみ出し）
 """
-from . import rows, charts, ops, hyper, proj, calculus, polar, quad, choose, relators
+from . import rows, charts, ops, hyper, proj, calculus, signed, polar, quad, choose, relators
 from .rows import RangeMap, RealLine, NonNegative, Probability, Interval, EmpiricalCDF, TailCDF, gpd_pwm
 from .charts import (Chart, Tanh, HalfAngle, Cayley, Arctan, Napier, NapierG, convert, LOG2,
                      g_of_logn, logn_of_g, dg_dlogn)
 from .charts import Probability as ProbabilityChart
-from .ops import (t_of_n, n_of_t, oplus, boxplus, ominus, tpow, recip, scale, shift,
+from .ops import (t_of_n, n_of_t, oplus, boxplus, ominus, tpow, recip, parallel, scale, shift,
                   pair_of_n, pair_of_t, t_of_pair, logn_of_pair, pmul, padd, pdiv, ppow, precip)
 from .hyper import (NORMED, cd_prod, cd_conj, basis_squares, lift, lift_height, unlift, lift_outside,
                     lift_mul, lift_add, lift_conj, lift_neg, lift_inv, lift_div, cd_inv, cd_solve, lift_exp, lift_log, lift_pow, polar_tanh, polar_g, g_of_n, Stereo)
+from .signed import signed_table, sv_of, sv_value, sv_mul, sv_add, sv_neg, sv_conj, sv_one, sv_size, sv_split
 from .calculus import log_deriv_t, product_integral_t, log_deriv, ordered_exp
 from .polar import PolarMap, SplitPolarMap, split_mul
 from .quad import QuadPolarMap
@@ -26,4 +28,4 @@ from .choose import tail_shape, find_valley, suggest
 from .relators import selfnorm_exponents, selfnorm_relation, translate, exceed
 from .relators import scale as scale_chart
 
-__version__ = "1.0.1"
+__version__ = "1.1.0"
