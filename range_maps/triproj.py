@@ -44,17 +44,53 @@ def _exp2(xp, x):
     return np.frexp(x)[1]
 
 
-_BIG = 16                         # v を 2 のべきで縮めるのは 2^_BIG を超えたときだけ（縮めると非正規数の u が丸まるため）
+def _big(x):
+    """v を 2 のべきで縮めるのは 2^_big を超えたときだけ（縮めると非正規数の u が丸まるため）。上限は型の指数の範囲の 1/8
+    （float16 で 2²、float32 で 2¹⁶、float64 で 2¹²⁸; 対の積・⊞ の分子が型の範囲に収まるように）。"""
+    return _B._finfo(x)[1] // 8
 
 
-def _lazy(xp, e):
-    """2 のべきの指数のずらし: 大きくする向き（e ≤ 0）は毎回（非正規数でも正確）、小さくする向きは e > _BIG のときだけ。"""
-    return _f(xp, e <= 0, e, _f(xp, e > _BIG, e, xp.zeros_like(e)))
+def _lazy(xp, e, big):
+    """2 のべきの指数のずらし: 大きくする向き（e ≤ 0）は毎回（非正規数でも正確）、小さくする向きは e > big のときだけ。"""
+    return _f(xp, e <= 0, e, _f(xp, e > big, e, xp.zeros_like(e)))
 
 
 def _renorm(xp, u, v):
-    """v を [½, 2^_BIG) に（u も同じ 2 のべきで）。非正規数の u を右にずらして丸めないよう、縮めるのは v が大きすぎるときだけ。"""
-    e = _lazy(xp, _exp2(xp, v)); return _pow2(xp, u, e), _pow2(xp, v, e)
+    """v を [½, 2^big) に（u も同じ 2 のべきで）。非正規数の u を右にずらして丸めないよう、縮めるのは v が大きすぎるときだけ。"""
+    ev = _exp2(xp, v); e = _cap(xp, _lazy(xp, ev, _big(v)), xp.abs(u))
+    force = ev - (_B._finfo(v)[1] // 2 - 2)                                             # v が型の範囲の半分を超えるなら、そこまではかならず縮める（あふれ防止）
+    e = _f(xp, force > e, force, e)
+    return _pow2(xp, u, e), _pow2(xp, v, e)
+
+
+def _cap(xp, e, small):
+    """縮める向き（e > 0）は、small が非正規数に落ちない幅まで（すでに非正規数なら縮めない; 0 は気にしない）。
+    縮めて非正規数に落とすと、その数の桁が少なくなり丸まる（レビュー指摘の続き）。"""
+    tiny = _B._finfo(small)[2]; et = _exp2(xp, tiny * xp.ones_like(small)); es = _exp2(xp, small)
+    room = _f(xp, small >= tiny, es - et, xp.zeros_like(es))
+    return _f(xp, (e > 0) & (small != 0), xp.minimum(e, room), e)
+
+
+def _lift_k(xp, a, b):
+    """対 (a, b) の小さいほうが非正規数なら、2 のべきで大きくする指数 k（大きいほうが型の指数の範囲の半分を超えない所まで）、それ以外は 0。"""
+    p, maxexp, tiny = _B._finfo(a); m = xp.maximum(a, b); small = xp.minimum(a, b)
+    k = (maxexp // 2 - 2) - _exp2(xp, m)
+    return _f(xp, (small < tiny) & (k > 0), k, xp.zeros_like(k))
+
+
+def _lift_P(P):
+    """(u, v, r) の対の小さいほうが非正規数なら u・v を同じ 2 のべきで大きくする（値は同じ; 後の計算は全部この倍率でそろう）。
+    最小の非正規数どうしの積が丸まって 0.2 が 0.67 になっていた（レビュー指摘）。"""
+    u, v, r = P; xp = _xp(u); a, b = _pair(P); k = _lift_k(xp, a, b)
+    return _pow2(xp, u, -k), _pow2(xp, v, -k), r
+
+
+def _lift_small(xp, a, b):
+    """対 (a, b) の小さいほうが非正規数なら、2 のべきで大きくして正規数に戻す（大きいほうが型の指数の範囲の半分を超えない所まで;
+    大きいほうどうしを掛けてもあふれない）。対は共通の数を掛けても値が同じ。最小の非正規数どうしの積が丸まって 0.2 が 0.67 になっていた（レビュー指摘）。"""
+    p, maxexp, tiny = _B._finfo(a); m = xp.maximum(a, b); small = xp.minimum(a, b)
+    k = (maxexp // 2 - 2) - _exp2(xp, m); k = _f(xp, (small < tiny) & (k > 0), k, xp.zeros_like(k))
+    return _pow2(xp, a, -k), _pow2(xp, b, -k)
 
 
 def _dot2(xp, a, b, c, d):
@@ -115,13 +151,21 @@ def _is_zero(P):
 
 def _from_AB(xp, A, B, um, vm):
     """n = B/A → (u, v, r)。領域は比較だけ。真ん中は渡された (um, vm)。"""
-    e = _lazy(xp, _exp2(xp, xp.maximum(A, B))); A, B = _pow2(xp, A, e), _pow2(xp, B, e)   # 小さすぎれば大きくする（丸めなし）
+    em = _exp2(xp, xp.maximum(A, B)); e = _cap(xp, _lazy(xp, em, _big(A)), xp.minimum(A, B))
+    force = em - (_B._finfo(A)[1] // 2 - 2); e = _f(xp, force > e, force, e)            # 大きすぎるなら範囲の半分までは縮める
+    A, B = _pow2(xp, A, e), _pow2(xp, B, e)                                              # 小さすぎれば大きくする（丸めなし）
     hi, lo = B >= 3 * A, A >= 3 * B; tot = A + B
     u = _f(xp, hi, -2 * A, _f(xp, lo, 2 * B, um)); v = _f(xp, hi | lo, tot, vm)
     return _close(xp, u, v, _tri._region(xp, hi, lo))
 
 
+def _prep(P):
+    """計算の前に: v を型の範囲の半分以下に（あふれ防止）してから、対の小さいほうが非正規数なら大きくする。"""
+    u, v, r = P; xp = _xp(u); u, v = _renorm(xp, u, v); return _lift_P((u, v, r))
+
+
 def tp_mul(X, Y):
+    X, Y = _prep(X), _prep(Y)
     xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair(X), _pair(Y); A, B = a1 * a2, b1 * b2
     (u1, v1, r1), (u2, v2, r2) = X, Y; opp = (r1 * r2) == -1; T1, T2 = _tnum(X), _tnum(Y)
     # 反対の端どうし: B − A = 2(v_終わり·e_始まり − v_始まり·e_終わり)（展開して打ち消しを式の中で済ませ、積は誤差なしに分ける）
@@ -134,8 +178,10 @@ def tp_mul(X, Y):
 
 
 def tp_add(X, Y):
+    X, Y = _prep(X), _prep(Y)
     xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair(X), _pair(Y); (u1, v1, r1), (u2, v2, r2) = X, Y
-    e = _lazy(xp, _exp2(xp, xp.maximum(a1, a2))); a1s, a2s = _pow2(xp, a1, e), _pow2(xp, a2, e)   # a が小さすぎれば大きくしてから掛ける（丸めなし）
+    em = _exp2(xp, xp.maximum(a1, a2)); e = _cap(xp, _lazy(xp, em, _big(a1)), xp.minimum(a1, a2))
+    force = em - (_B._finfo(a1)[1] // 2 - 2); e = _f(xp, force > e, force, e); a1s, a2s = _pow2(xp, a1, e), _pow2(xp, a2, e)   # a が小さすぎれば大きくしてから掛ける（丸めなし）
     A, B = a1 * a2s, b1 * a2s + b2 * a1s                                            # (a₁a₂, b₁a₂ + b₂a₁) を同じ 2^(−e) で
     # 真ん中の結果: どちらも真ん中なら ⊞ の分子分母, 始まりの近く＋真ん中は引き算のない形（tri._add_mid に v₁v₂ を掛けたもの）
     T1, T2 = _tnum(X), _tnum(Y)

@@ -89,10 +89,19 @@ def _const(x):
     return x.detach() if _xp(x).__name__ == 'torch' else x
 
 
+def _finfo(x):
+    """(仮数のビット数 p, 指数の上限 maxexp, 最小の正規数) を numpy・torch の型から。"""
+    if _xp(x).__name__ == 'torch':
+        import torch
+        fi = torch.finfo(x.dtype); p = {torch.float16: 11, torch.bfloat16: 8, torch.float32: 24, torch.float64: 53}[x.dtype]
+        return p, int(math.log2(fi.max)) + 1, fi.tiny
+    fi = np.finfo(np.asarray(x).dtype); return fi.nmant + 1, fi.maxexp, float(fi.tiny)
+
+
 def _split(a):
-    """Veltkamp の分割 a = hi + lo（掛け算と足し算だけ）。"""
-    xp = _xp(a); single = str(a.dtype).endswith('float32')
-    c = (4097.0 if single else 134217729.0) * a                                       # 2^12 + 1・2^27 + 1
+    """Veltkamp の分割 a = hi + lo（掛け算と足し算だけ）。分割定数 2^⌈p/2⌉ + 1 は型から（float16 で float64 用の定数を使うとあふれて NaN）。"""
+    p = _finfo(a)[0]
+    c = float(2 ** ((p + 1) // 2) + 1) * a
     hi = c - (c - a); return hi, a - hi
 
 

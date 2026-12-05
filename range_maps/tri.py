@@ -143,12 +143,15 @@ def _from_AB(xp, A, B, mid):
 def tri_mul(X, Y):
     """n₁n₂。A = a₁a₂, B = b₁b₂（対は a + b = 2 のままで割らない: 積は 4 以下であふれず、最小の非正規数も残る）;
     真ん中の結果は、反対の端どうしなら (B − A)/(A + B)、それ以外は t の ⊕。ちょうどの 0 は入口で吸い込む（0 × 終わりの近く = 0）。"""
-    xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair_exact(X), _pair_exact(Y); A0, B0 = a1 * a2, b1 * b2
+    from .triproj import _lift_k, _pow2
+    xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair_exact(X), _pair_exact(Y)
+    k1, k2 = _lift_k(xp, a1, b1), _lift_k(xp, a2, b2)                                   # 非正規数の成分は 2 のべきで大きくしてから掛ける
+    a1, b1, a2, b2 = _pow2(xp, a1, -k1), _pow2(xp, b1, -k1), _pow2(xp, a2, -k2), _pow2(xp, b2, -k2); A0, B0 = a1 * a2, b1 * b2
     m = _const(xp.maximum(A0, B0)); m = _f(xp, m > 0, m, xp.ones_like(m)); A, B = A0 / m, B0 / m
     opp = (X[1] * Y[1]) == -1; tot = A + B; tot1 = _f(xp, tot > 0, tot, xp.ones_like(tot))
     # 反対の端どうし: B − A = 2(e_始まり − e_終わり)（展開すると積の差が距離の差になる; 近ければ引き算は正確）
     e1, e2 = xp.abs(X[0]), xp.abs(Y[0]); x_end = X[1] == 1
-    d_opp = 2 * (_f(xp, x_end, e2, e1) - _f(xp, x_end, e1, e2)) / m
+    d_opp = _pow2(xp, 2 * (_f(xp, x_end, e2, e1) - _f(xp, x_end, e1, e2)), -(k1 + k2)) / m          # 対と同じ倍率 2^(k₁+k₂)
     mid = _f(xp, opp, d_opp / tot1, oplus(t_of_tri(X), t_of_tri(Y)))
     s, r = _from_AB(xp, A, B, mid); z = _is_zero(X) | _is_zero(Y)
     return _f(xp, z, xp.zeros_like(s), s), _f(xp, z, -xp.ones_like(r), r)
@@ -156,7 +159,10 @@ def tri_mul(X, Y):
 
 def tri_add(X, Y):
     """n₁ + n₂ = (b₁a₂ + b₂a₁)/(a₁a₂)。a′ どうしの積を作る前に max(a₁′, a₂′) で割る; 真ん中の結果は t の ⊞（入力はどちらも端でない）。"""
+    from .triproj import _lift_k, _pow2
     xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair_exact(X), _pair_exact(Y)
+    k1, k2 = _lift_k(xp, a1, b1), _lift_k(xp, a2, b2)                                   # 非正規数の成分は 2 のべきで大きくしてから（各数の対は共通の数を掛けても同じ）
+    a1, b1, a2, b2 = _pow2(xp, a1, -k1), _pow2(xp, b1, -k1), _pow2(xp, a2, -k2), _pow2(xp, b2, -k2)
     m = _const(xp.maximum(a1, a2)); ok = m > 0; m = _f(xp, ok, m, xp.ones_like(m)); r1, r2 = a1 / m, a2 / m   # 縮める数は比に効かない（勾配を流さない）
     A, B = _unit(xp, a1 * r2, b1 * r2 + b2 * r1)
     return _from_AB(xp, A, B, _add_mid(X, Y))

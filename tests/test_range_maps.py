@@ -899,7 +899,12 @@ def test_triproj():
     f = np.float32; R2 = np.random.default_rng(11); one = rm.tp_of_n(np.array([1.0], dtype=f))            # 非正規数の u に 1 を掛けても比が変わらない（2 のべきで縮めない）
     u = -f(R2.integers(1, 2 ** 23, 200)) * np.nextafter(f(0), f(1)); v = R2.uniform(0.5, 1, 200).astype(f)
     P = rm.tp_mul((u, v, np.ones(200, dtype=np.int8)), (np.repeat(one[0], 200), np.repeat(one[1], 200), np.repeat(one[2], 200)))
-    assert np.all(P[0].astype(np.float64) * v.astype(np.float64) == u.astype(np.float64) * P[1].astype(np.float64))
+    ratio = (P[0].astype(np.float64) / P[1].astype(np.float64)) / (u.astype(np.float64) / v.astype(np.float64))
+    assert np.all(np.abs(ratio - 1) < 2 * np.finfo(f).eps)                                    # 丸め 1 回分以内（非正規数を正規数に戻してから計算する）
+    for dt in (np.float32, np.float64):                                                      # 最小の非正規数どうしの積（レビュー指摘: 0.2 が 0.67 に）
+        d = np.nextafter(dt(0), dt(1)); i8 = lambda q: np.array([q], np.int8)
+        X, Y = (np.array([d], dt), np.array([0.5], dt), i8(-1)), (np.array([-d], dt), np.array([0.75], dt), i8(1))
+        assert abs(float(rm.t_of_tp(rm.tp_mul(X, Y))[0]) - 0.2) < 4 * np.finfo(dt).eps
     for dt in (np.float32, np.float64):                                                      # 同じ端どうしの比（結果が真ん中）: 打ち消しを式の中で済ませる
         e1 = np.array([1e-20, 1e-5, 0.3], dtype=dt); e2 = (e1 * dt(1 + 1e-3)).astype(dt); E1, E2 = e1.astype(np.float64), e2.astype(np.float64)
         AB = E1 * (2 - E2) + (2 - E1) * E2
@@ -959,6 +964,26 @@ def test_sum_strong_cancellation():
     x, y = Fr(float(X[0][0])) / Fr(float(X[1][0])), Fr(float(Y[0][0])) / Fr(float(Y[1][0])); n = (1 + x) / (1 - x) + (1 + y) / (1 - y); e = (n - 1) / (n + 1)
     G = rm.tp_add(X, Y); g = int(G[2][0]) + Fr(float(G[0][0])) / Fr(float(G[1][0]))
     assert float(abs(g - e) / abs(e)) < np.finfo(f).eps
+
+
+
+def test_float16_and_long_chains():
+    """float16 でも NaN を出さない（誤差なしの積の分割定数・v を縮めずに持つ上限を型から決める; レビュー指摘）・長い鎖で v があふれない。"""
+    f = np.float16; R = np.random.default_rng(13)
+    t = np.concatenate([R.uniform(-0.99, 0.99, 200), [-1, 0, 0.999, -0.999]]).astype(f); w = t[::-1].copy()
+    outs = [fn(t, w) for fn in (rm.oplus, rm.boxplus, rm.parallel, rm.ominus)]
+    X, Y = rm.tri_of_t(t), rm.tri_of_t(w); outs += [rm.t_of_tri(fn(X, Y)) for fn in (rm.tri_mul, rm.tri_add, rm.tri_div, rm.tri_parallel)]
+    PX, PY = rm.tp_of_tri(X), rm.tp_of_tri(Y); outs += [rm.t_of_tp(fn(PX, PY)) for fn in (rm.tp_mul, rm.tp_add, rm.tp_div, rm.tp_parallel)]
+    for o in outs:
+        assert not np.isnan(o).any() and np.all(o < 1) and np.all(o >= -1)
+    ref = rm.boxplus(t.astype(np.float64), w.astype(np.float64)); assert np.max(np.abs(rm.boxplus(t, w).astype(np.float64) - ref)) < np.finfo(f).eps
+    for dt in (np.float16, np.float32, np.float64):
+        x = rm.tp_of_t(np.array([0.3, -0.4, 0.999, -0.999, 1e-3], dtype=dt)); z = x
+        for _ in range(100):
+            z = rm.tp_add(rm.tp_mul(z, x), x)
+        y = rm.tp_pow(x, 2048)
+        for P in (y, z):
+            assert np.all(np.isfinite(P[0])) and np.all(np.isfinite(P[1])) and not np.isnan(rm.t_of_tp(P)).any()
 
 
 if __name__ == '__main__':
