@@ -20,7 +20,7 @@ accepts torch tensors (and is differentiable there).
 quantity x ──[rows]──▶ n ∈ [0, ∞) ──[charts]──▶ t ∈ [−1, 1) (or another chart)
                                      [ops]       × and + of n, computed on t
 hypercomplex z ──[lift]──▶ (a, h): h ∈ [−1, 1) carries the size, a the direction;
-                                   products and sums stay on the sphere (up to octonions)
+                                   products and sums stay on the sphere (any Cayley–Dickson algebra)
 ```
 
 The reference is chosen only at the entrance (the row); nothing downstream shifts it.
@@ -102,16 +102,25 @@ Operations that stay on the sphere, without leaving the lifted coordinates:
 | op | formula | equals | valid for |
 | --- | --- | --- | --- |
 | `lift_mul` | (a₁a₂, h₁ + h₂)/(1 + h₁h₂) | lift(z₁z₂) | A = 1, 2, 4, 8 (ordinary forms) |
-| `lift_add` | D = (1−h₁)(1−h₂), v = a₁(1−h₂) + a₂(1−h₁): (2Dv, \|v\|² − D²)/(\|v\|² + D²) | lift(z₁ + z₂) | any A |
+| `lift_mul` (general) | D = (1−h₁)(1−h₂), p = a₁a₂: (2Dp, \|p\|² − D²)/(\|p\|² + D²) | lift(z₁z₂) | any A, split forms too; zero divisors (p = 0) land on the start |
+| `lift_add` | d = ⟨a₁, a₂⟩, Q = 3 − h₁ − h₂ − h₁h₂ + 2d: h = (1 + h₁ + h₂ − 3h₁h₂ + 2d)/Q, a = 2((1−h₂)a₁ + (1−h₁)a₂)/Q | lift(z₁ + z₂) | any A |
 | `lift_conj`, `lift_neg` | (ā, h), (−a, h) | lift(z̄), lift(−z) | any A |
 | `lift_inv` | (ā, −h) | lift(z⁻¹) | A = 1, 2, 4, 8; swaps start and end |
 
-The height of `lift_mul` is exactly ⊕ from section 3; the direction is multiplied in order (and,
-for octonions, in the given bracketing). The size part ignores both order and bracketing, the
-direction part carries them. `lift_mul` needs |z₁z₂| = |z₁||z₂|, which holds only for the real,
-complex, quaternion and octonion algebras (Hurwitz); for sedenions and split forms it raises
-`ValueError` (unlift, multiply, lift instead). The denominators vanish only when an input is the
-north pole, which is never reached.
+Where |z₁z₂| = |z₁||z₂| (real, complex, quaternion, octonion — Hurwitz), the height of `lift_mul`
+is exactly ⊕ from section 3 and the direction is multiplied in order (and, for octonions, in the
+given bracketing): the size ignores order and bracketing, the direction carries both. For
+sedenions and split forms `lift_mul` uses the general form, which keeps non-commutativity,
+non-associativity and zero divisors (a zero-divisor product goes to the south pole, the start).
+In `lift_add` the cross term d = ⟨a₁, a₂⟩ decides the result: two unit inputs give h = 0.6
+(same direction), 1/3 (orthogonal; then h is `ops.boxplus`, the sum of |z|²), 0 (120°) and −1
+(opposite: they cancel and reach the start). All formulas are rational in the lifted coordinates;
+the denominators vanish only when an input is the north pole, which is never reached.
+
+So a "product then add a constant" layer can run entirely on the sphere:
+Y = lift_add(lift_mul(… lift_mul(L(z₁), L(z₂)) …), L(c)), bounded at every step without clipping.
+It computes the same function as working in the algebra and lifting at the end; what changes is
+that every intermediate value and gradient stays bounded, not what can be represented.
 
 Other ways to carry a direction, for comparison:
 
@@ -152,7 +161,7 @@ python examples/ex1_rows.py       # rows: where median, seen ends and beyond-ran
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t
 python examples/ex4_polar.py      # complex plane into the disk / annulus
-python examples/ex5_lift.py       # lift, and products/sums in lifted coordinates (quaternion, octonion; sedenion fails)
+python examples/ex5_lift.py       # lift; products/sums in lifted coordinates; cross term; a sedenion zero divisor
 ```
 
 Version 0.8.0 reorganized the package around this flow (old modules `faces`, `targets`,
@@ -185,9 +194,12 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
 4. **多元数** `hyper`: ケイリー＝ディクソンの積 `cd_prod`（段ごとの符号 γ, total-arith-cuda と同じ規約・依存なし）。
    `lift(z) = (2z/(1 + |z|²), (|z|² − 1)/(|z|² + 1))` は A+1 次元の単位球へ。高さ h は n = |z|² の t（|z| ではなく |z|²: |z| は原点で微分できない）、
    横 a は向きで、向きの決まらない両極で自然に 0。有界・情報を失わない・全域で何回でも微分できる。
-   Lift の座標のまま: 積 `lift_mul` = (a₁a₂, h₁ + h₂)/(1 + h₁h₂)（高さは ⊕、横は積を割るだけ; |z₁z₂| = |z₁||z₂| が要るので実数・複素数・四元数・八元数だけ =
-   フルヴィッツ, セデニオンと分解型では ValueError）、和 `lift_add`（どの次元でも）、共役・符号反転・逆元（逆元は始まりと終わりを入れ替える）。
-   大きさの部分は順番にも括り方にもよらず、向きの部分が両方を持つ。
+   Lift の座標のまま: 積 `lift_mul` は実数・複素数・四元数・八元数（|z₁z₂| = |z₁||z₂|, フルヴィッツ）なら (a₁a₂, h₁ + h₂)/(1 + h₁h₂)
+   （高さは ⊕、横は積を割るだけ）、セデニオンと分解型は一般形 (2Dp, |p|² − D²)/(|p|² + D²)（非可換・非結合・零因子を保ち、零因子の積は始まりへ）。
+   和 `lift_add` は向きの交差項 d = ⟨a₁, a₂⟩ が入る: 大きさ 1 の二つで h = 0.6（同じ向き）・1/3（直交, このとき ops.boxplus）・0（120°）・−1（逆向き, 打ち消して始まりへ）。
+   共役・符号反転・逆元（逆元は始まりと終わりを入れ替える）。大きさの部分は順番にも括り方にもよらず、向きの部分が両方を持つ。
+   「掛けてから定数を足す」層は全部 球の上で計算でき、どの途中の値も勾配も有界（クリップなし）。ただし計算する関数は「代数で計算して最後に lift」と同じで、
+   変わるのは途中が有界になることで、表せる関数ではない。
    比べのため: `polar_tanh` は掛ける数が [−1, 1) だが出力は有界でない、`polar_g` は有界だが原点で微分できない、`Stereo` は向きだけを立体射影の座標で持つ（lift と同じ球）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。

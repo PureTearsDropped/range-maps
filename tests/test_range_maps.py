@@ -154,17 +154,23 @@ def test_lift_algebra():
         assert np.allclose(np.linalg.norm(L1, axis=-1), 1) and np.all(L1[:, -1] >= -1) and np.all(L1[:, -1] < 1)
         assert np.allclose(rm.lift_add(L1, L2), rm.lift(z1 + z2), atol=1e-12), M      # 和はどの次元でも
         assert np.allclose(rm.lift_conj(L1), rm.lift(rm.cd_conj(z1)), atol=1e-12) and np.allclose(rm.lift_neg(L1), rm.lift(-z1), atol=1e-12)
+        assert np.allclose(rm.lift_mul(L1, L2), rm.lift(rm.cd_prod(z1, z2)), atol=1e-12), M      # 積: 8 次元までは簡単な形、16 は一般形
         if M in rm.NORMED:
-            assert np.allclose(rm.lift_mul(L1, L2), rm.lift(rm.cd_prod(z1, z2)), atol=1e-12), M   # 積は 8 次元まで
             nz = np.linalg.norm(z1, axis=-1) > 0
             inv = rm.cd_conj(z1[nz]) / (z1[nz] ** 2).sum(-1, keepdims=True)
             assert np.allclose(rm.lift_inv(L1[nz]), rm.lift(inv), atol=1e-12)
-        else:
-            try:
-                rm.lift_mul(L1, L2); assert False
-            except ValueError:
-                pass
         assert np.allclose(rm.unlift(L1), z1, rtol=1e-9, atol=1e-12)
+    for M, g in [(2, (1,)), (4, (-1, 1)), (8, (-1, -1, 1))]:                                       # 分解型も一般形で
+        z1, z2 = R.normal(size=(300, M)) * 2, R.normal(size=(300, M)) * 2
+        assert np.allclose(rm.lift_mul(rm.lift(z1), rm.lift(z2), g), rm.lift(rm.cd_prod(z1, z2, g)), atol=1e-12), (M, g)
+    E = np.eye(16); x, y = (E[1] + E[10])[None], (E[4] - E[15])[None]                              # セデニオンの零因子 → 始まり
+    assert np.abs(rm.cd_prod(x, y)).max() < 1e-12 and np.allclose(rm.lift_mul(rm.lift(x), rm.lift(y)), [[0] * 16 + [-1]])
+    # 和の向きの交差項: 大きさ 1 の二つを角度だけ変えて足す → t = 0.6, 1/3, 0, −1（同方向・直交・120°・逆向き）
+    for th, want in [(0, 0.6), (90, 1 / 3), (120, 0.0), (180, -1.0)]:
+        a = math.radians(th); s = rm.lift_add(rm.lift(np.array([[1.0, 0]])), rm.lift(np.array([[math.cos(a), math.sin(a)]])))
+        assert abs(s[0, -1] - want) < 1e-12, th
+    zo = np.array([[1.0, 0, 0, 0]]); zp = np.array([[0.0, 2.0, 0, 0]])                              # 直交なら高さは ops.boxplus
+    assert abs(rm.lift_add(rm.lift(zo), rm.lift(zp))[0, -1] - rm.boxplus(rm.lift_height(zo), rm.lift_height(zp))[0]) < 1e-12
     # 始まり（南極）は掛け算で吸い込み、足し算の単位元
     S = rm.lift(np.zeros((1, 4))); L = rm.lift(R.normal(size=(1, 4)))
     assert np.allclose(S, [[0, 0, 0, 0, -1]]) and np.allclose(rm.lift_mul(S, L), S) and np.allclose(rm.lift_add(S, L), L)
@@ -289,11 +295,15 @@ def test_torch():
     assert np.allclose(rm.lift_add(rm.lift(torch.tensor(a)), rm.lift(torch.tensor(b))).numpy(), rm.lift_add(rm.lift(a), rm.lift(b)))
     # 原点のまわりで 2 回微分が有界（lift, polar_tanh, Lift の座標の積・和）; polar_g は 1 階から発散
     dv = torch.tensor([0.6, -0.8, 0.0, 0.0], dtype=torch.float64); other = torch.tensor([0.3, 0.2, -0.5, 0.1], dtype=torch.float64)
-    fns = [lambda v: rm.lift(v), rm.polar_tanh, lambda v: rm.lift_mul(rm.lift(v), rm.lift(other)), lambda v: rm.lift_add(rm.lift(v), rm.lift(other))]
-    for fn in fns:
+    o16 = torch.tensor(R.normal(size=16), dtype=torch.float64)
+    fns = [lambda v: rm.lift(v), rm.polar_tanh, lambda v: rm.lift_mul(rm.lift(v), rm.lift(other)), lambda v: rm.lift_add(rm.lift(v), rm.lift(other)),
+           lambda v: rm.lift_mul(rm.lift(torch.cat([v, v.new_zeros(12)])), rm.lift(o16))]
+    for fn in fns:                                                                              # 原点へ近づけても 1 階・2 階が有限のまま同じ値へ
+        nJ, nH = [], []
         for h in (1e-2, 1e-5, 1e-8, 0.0):
             J = torch.autograd.functional.jacobian(fn, h * dv); H = torch.autograd.functional.hessian(lambda v: fn(v).sum(), h * dv)
-            assert torch.isfinite(J).all() and J.norm() < 5 and torch.isfinite(H).all() and H.norm() < 20
+            assert torch.isfinite(J).all() and torch.isfinite(H).all(); nJ.append(J.norm().item()); nH.append(H.norm().item())
+        assert abs(nJ[2] - nJ[3]) < 1e-6 * (1 + nJ[3]) and abs(nH[2] - nH[3]) < 1e-5 * (1 + nH[3])
     d2 = dv[:2]; Jg = [torch.autograd.functional.jacobian(rm.polar_g, h * d2).norm().item() for h in (1e-2, 1e-8)]
     assert Jg[1] > 3 * Jg[0]
     # どこでも壊れない: |z|² があふれる大きさでも値・勾配は有限

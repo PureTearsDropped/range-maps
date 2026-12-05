@@ -12,9 +12,12 @@
       |z| そのもの（原点で微分できない）ではなく |z|² を n にするのが要点。unlift(L) = a/(1 − h)。
 
   Lift の座標のまま閉じた演算（どれも有理式で、球の上から出ない）:
-      lift_mul   (a₁, h₁)·(a₂, h₂) = (a₁a₂, h₁ + h₂)/(1 + h₁h₂)        = lift(z₁z₂)。高さは ⊕、横は積を割るだけ
-                 |z₁z₂| = |z₁||z₂| が要るので A = 1, 2, 4, 8 の普通の型だけ（フルヴィッツ）。セデニオン・分解型では ValueError
-      lift_add   D = (1 − h₁)(1 − h₂), v = a₁(1 − h₂) + a₂(1 − h₁) → (2Dv, |v|² − D²)/(|v|² + D²)   = lift(z₁ + z₂)。どの A でも
+      lift_mul   どの代数でも: D = (1 − h₁)(1 − h₂), p = a₁a₂（多元数の積）→ (2Dp, |p|² − D²)/(|p|² + D²)   = lift(z₁z₂)
+                 |z₁z₂| = |z₁||z₂| の代数（普通の型の A = 1, 2, 4, 8 = フルヴィッツ）では (a₁a₂, h₁ + h₂)/(1 + h₁h₂) に縮む（高さは ⊕）。
+                 セデニオン・分解型でも一般形で成り立ち、零因子の積（p = 0）は始まり（南極 h = −1）に落ちる
+      lift_add   d = ⟨a₁, a₂⟩（向きの交差項）, Q = 3 − h₁ − h₂ − h₁h₂ + 2d →
+                 h = (1 + h₁ + h₂ − 3h₁h₂ + 2d)/Q,  a = 2((1 − h₂)a₁ + (1 − h₁)a₂)/Q          = lift(z₁ + z₂)。どの A でも
+                 d = 0（向きが直交）のとき高さは ops.boxplus（|z|² どうしの足し算）。同じ向きなら大きさが足され、逆向きなら打ち消して始まりへ
       lift_conj  (ā, h) = lift(z̄)        lift_neg (−a, h) = lift(−z)
       lift_inv   (ā, −h) = lift(z⁻¹)     始まりと終わりを入れ替える（h = −1 → 1）ので、0 では使わない
   分母 1 + h₁h₂ と |v|² + D² が 0 になるのは、どちらかが北極（∞, 届かない点）のときだけ。
@@ -28,7 +31,7 @@ numpy と torch のどちらでも動く。
 from ._backend import _xp, _where, _cat, _norm, _safe_div
 from .charts import g_of_logn
 
-NORMED = (1, 2, 4, 8)                                                  # |pq| = |p||q| と割り算が成り立つ次元（フルヴィッツ）
+NORMED = (1, 2, 4, 8)                                                  # |pq| = |p||q| と割り算が成り立つ次元（フルヴィッツ）; lift_mul の簡単な形が使える
 
 
 # ---------------------------------------------------------------- ケイリー＝ディクソンの代数
@@ -89,22 +92,31 @@ def _split(L):
     return L[..., :-1], L[..., -1:]
 
 
+def _dot(xp, u, v):
+    return (u * v).sum(-1, keepdim=True) if xp.__name__ == 'torch' else (u * v).sum(-1, keepdims=True)
+
+
+def _sq(xp, v):
+    return _dot(xp, v, v)
+
+
 def lift_mul(L1, L2, gammas=None):
-    """lift(z₁z₂) を Lift の座標のまま: (a₁a₂, h₁ + h₂)/(1 + h₁h₂)。A = 1, 2, 4, 8 の普通の型だけ。"""
+    """lift(z₁z₂) を Lift の座標のまま。普通の型の A = 1, 2, 4, 8 は (a₁a₂, h₁ + h₂)/(1 + h₁h₂)、それ以外は一般形。"""
     A = L1.shape[-1] - 1
-    if A not in NORMED or (gammas is not None and any(g != -1 for g in gammas)):
-        raise ValueError(f'A = {A}, gammas = {gammas}: |z₁z₂| = |z₁||z₂| が成り立たない代数では Lift の座標で掛けられない'
-                         '（普通の型の 1, 2, 4, 8 次元だけ）。unlift して掛けて lift する')
-    (a1, h1), (a2, h2) = _split(L1), _split(L2); xp = _xp(L1); d = 1 + h1 * h2
-    return _cat(xp, [cd_prod(a1, a2) / d, (h1 + h2) / d])
+    (a1, h1), (a2, h2) = _split(L1), _split(L2); xp = _xp(L1); p = cd_prod(a1, a2, gammas)
+    if A in NORMED and (gammas is None or all(g == -1 for g in gammas)):
+        d = 1 + h1 * h2
+        return _cat(xp, [p / d, (h1 + h2) / d])
+    D = (1 - h1) * (1 - h2); s = _sq(xp, p); den = s + D * D           # |z₁z₂|² = |p|²/D²（ノルムが掛け算で合成されない代数）
+    return _cat(xp, [2 * D * p / den, (s - D * D) / den])
 
 
 def lift_add(L1, L2):
-    """lift(z₁ + z₂) を Lift の座標のまま（どの成分数でも）。"""
+    """lift(z₁ + z₂) を Lift の座標のまま（どの成分数でも）。向きの交差項 d = ⟨a₁, a₂⟩ が入る。"""
     (a1, h1), (a2, h2) = _split(L1), _split(L2); xp = _xp(L1)
-    D = (1 - h1) * (1 - h2); v = a1 * (1 - h2) + a2 * (1 - h1); s = (v * v).sum(-1, keepdims=True) if xp.__name__ != 'torch' else (v * v).sum(-1, keepdim=True)
-    den = s + D * D
-    return _cat(xp, [2 * D * v / den, (s - D * D) / den])
+    d = _dot(xp, a1, a2)
+    Q = 3 - h1 - h2 - h1 * h2 + 2 * d
+    return _cat(xp, [2 * ((1 - h2) * a1 + (1 - h1) * a2) / Q, (1 + h1 + h2 - 3 * h1 * h2 + 2 * d) / Q])
 
 
 def lift_conj(L):
@@ -116,7 +128,7 @@ def lift_neg(L):
 
 
 def lift_inv(L):
-    """lift(z⁻¹) = (ā, −h)。A = 1, 2, 4, 8 の普通の型で。始まり（0）は終わり（∞）へ移るので 0 では使わない。"""
+    """lift(z⁻¹) = (ā, −h)（z⁻¹ = z̄/|z|²: 1, 2, 4, 8 次元の普通の型で積の逆元）。始まり（0）は終わり（∞）へ移るので 0 では使わない。"""
     xp = _xp(L); return _cat(xp, [cd_conj(L[..., :-1]), -L[..., -1:]])
 
 
