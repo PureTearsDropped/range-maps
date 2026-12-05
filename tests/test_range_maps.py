@@ -624,6 +624,31 @@ def test_signed():
     assert torch.allclose(out, torch.as_tensor(rm.sv_mul(xt.detach().numpy(), yt.numpy()))) and torch.isfinite(xt.grad).all()
 
 
+
+def test_general_tables():
+    """積の決まりの一般化: 任意の群の表・配分の構造定数・学習（torch）。"""
+    import itertools
+    S3 = list(itertools.permutations(range(3))); T = rm.table_of(S3, lambda p, q: tuple(p[q[i]] for i in range(3)))
+    L = rm.table_laws(T); assert L['ラテン方陣'] and L['結合'] and not L['交換'] and L['単位元'] == 0
+    assert rm.table_laws(rm.signed_table(8))['結合'] is False and rm.table_laws(rm.signed_table(8))['ラテン方陣']
+    for a in range(6):                                                                      # 頂点どうしの積は頂点（a·b の場所だけ 0）
+        for b in range(6):
+            va, vb = -np.ones(6), -np.ones(6); va[a] = vb[b] = 0.0
+            r = rm.sv_mul(va, vb, table=T); assert r[T[a, b]] == 0 and (r == -1).sum() == 5
+    R = np.random.default_rng(5); C = R.random((6, 6, 6)); C /= C.sum(-1, keepdims=True)
+    L = rm.table_laws(C); assert L['配分'] and not L['ラテン方陣'] and L['単位元'] is None
+    x, y = R.uniform(-1, 0.6, (2, 7, 6)); xy = rm.sv_mul(x, y, table=C)
+    assert np.all((xy >= -1) & (xy < 1)) and np.allclose(rm.sv_size(xy), rm.oplus(rm.sv_size(x), rm.sv_size(y)))
+    assert np.allclose(rm.sv_mul(x, y, table=rm.table_tensor(T)), rm.sv_mul(x, y, table=T))
+    try:
+        import torch
+    except ImportError:
+        return
+    W = torch.randn(6, 6, 6, dtype=torch.float64, requires_grad=True)
+    out = rm.sv_mul(torch.as_tensor(x), torch.as_tensor(y), table=torch.softmax(W, -1)); out.sum().backward()
+    assert torch.isfinite(W.grad).all() and torch.allclose(rm.sv_size(out), torch.as_tensor(rm.oplus(rm.sv_size(x), rm.sv_size(y))))
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

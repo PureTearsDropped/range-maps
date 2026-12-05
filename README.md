@@ -282,6 +282,17 @@ Because the total is multiplicative there are no zero divisors inside the box: t
 (e₁ + e₁₀)(e₄ − e₁₅) keeps four non-false components and cancels only when mapped back with
 `sv_value`. Evidence for both +e and −e (neither direction refuted) is kept as it is.
 
+The product rule itself generalizes. Any bilinear product on n, (x·y)_g = Σ C[a, b, g] n_a n_b, stays in
+the box when C ≥ 0, and keeps the total exactly multiplicative when every (a, b) distributes its
+weight over g (Σ_g C = 1); the number of components can be anything. When C is 0/1 and multiplying
+by a fixed element from either side permutes the elements (a Latin square, i.e. a quasigroup),
+vertices — one 0 and the rest −1, the basis elements — multiply to vertices and directions never
+blur. Cayley–Dickson algebras are such tables (the signed loops of 8, 16, 32 elements); any group or
+loop enters through `table_of(elements, mul)`. A non-vertex C is a stochastic product that mixes
+directions. `sv_mul(x, y, table=...)` takes an integer table, a structure-constant tensor or a
+learnable torch tensor; `table_laws` reports non-negativity, the distribution condition, Latin
+square, commutativity, associativity and the unit.
+
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
 
 - `PolarMap(row, chart)` maps z = r·e^{iθ} to chart(row(r))·e^{iθ}: the magnitude is mapped, the
@@ -395,6 +406,9 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    箱 [−1, 1) から出ない。元の多元数 Σ(n₊ − n₋)e_k に写すと積は元の積と一致し、非可換・結合は四元数まで・分配する。総量 Σn は積でちょうど掛け算になるので、
    大きさ（総量）と向き（符号つき基底の上の配分）に分かれ（`sv_split`）、箱の中には零因子がない（セデニオンの零因子も箱では成分が残り、写したときに初めて打ち消す）。
    +e と −e の両方に証拠がある状態もそのまま持てる。
+   積の決まり自体も一般化できる: n の上の双線形な積 Σ C[a, b, g] n_a n_b は C ≥ 0 なら箱から出ず、各 (a, b) で Σ_g C = 1 なら総量がちょうど掛け算（成分は何個でもよい）。
+   C が 0/1 のラテン方陣（準群）なら頂点（0 が一つ・残り −1 = 基底）どうしの積が頂点で向きがぼやけない。ケイリー＝ディクソン代数はその特別な場合で、任意の群・ループも
+   `table_of` で入る。頂点でない配分は確率的な積で向きを混ぜる。`sv_mul(x, y, table=...)` は整数の表・構造定数・学習する torch の重みを受け、`table_laws` が法則を調べる。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。

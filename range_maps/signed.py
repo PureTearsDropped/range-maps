@@ -19,6 +19,12 @@
       sv_value に写したときに初めて打ち消して 0 になる
     - +e と −e の両方に証拠がある状態（どちらの向きも反証されていない）をそのまま持てる。sv_value はそれを打ち消して見えなくする
 
+  一般化（積の決まりそのもの）: n の上の双線形な積 (x·y)_g = Σ C[a, b, g] n_a n_b は、C ≥ 0 なら箱から出ず、
+  各 (a, b) で Σ_g C[a, b, g] = 1（行き先の配分）なら総量がちょうど掛け算（大きさと向きが分かれ、零因子なし）。成分の数は何個でもよい。
+  C が 0/1 で、a を固めても b を固めても並べ替えになる表（ラテン方陣 = 準群）なら、頂点（0 が一つ・残り −1 = 基底）どうしの積が頂点で向きがぼやけない。
+  ケイリー＝ディクソン代数はその特別な場合（符号を成分に入れると Q₈・八元数のループ 16・セデニオンのループ 32）で、任意の群・ループも table_of で入る。
+  頂点でない配分の C は確率的な積で、掛けるたびに向きが混ざる。法則は C の条件として読める（table_laws）。
+
   有限精度: 箱の中の値どうしの一回の積は n で float の範囲に収まる（float64 で n ≤ 2·10¹⁶ の積）。結果が 1 に丸まるのは
   ops の ⊕ と同じ（float64 で n ≳ 10¹⁵）。numpy と torch のどちらでも動く。
 """
@@ -45,12 +51,6 @@ def signed_table(A, gammas=None):
     return _TABLES[key]
 
 
-def _onehot(A, gammas):
-    T = signed_table(A, gammas); S = np.zeros((4 * A * A, 2 * A))
-    S[np.arange(4 * A * A), T.reshape(-1)] = 1
-    return S
-
-
 def sv_of(z):
     """多元数 z（最後の軸が A 成分）→ 符号つき真偽値ベクトル（2A 成分）: 正の部分は +e_k、負の部分は −e_k に置き、反対側は偽 −1。"""
     xp = _xp(z); zero = xp.zeros_like(z)
@@ -63,13 +63,62 @@ def sv_value(x):
     return n[..., :A] - n[..., A:]
 
 
-def sv_mul(x, y, gammas=None):
-    """積 (x·y)_g = ⊞_{a·b = g}(x_a ⊕ y_b)。n の上の正の数の積と和だけ。"""
-    xp = _xp(x * y); A = x.shape[-1] // 2
-    nx, ny = n_of_t(x), n_of_t(y)
+def table_of(elements, mul, key=None):
+    """有限の集まりとその積から整数の表 T[a, b] = a·b の番号を作る（群・ループ・準群など, 成分の数は何個でも）。
+    key は要素を比べる形（既定は repr）。積が集まりの外に出たら ValueError。"""
+    key = key or repr; idx = {key(e): i for i, e in enumerate(elements)}; m = len(elements)
+    T = np.zeros((m, m), dtype=np.int64)
+    for a, ea in enumerate(elements):
+        for b, eb in enumerate(elements):
+            k = key(mul(ea, eb))
+            if k not in idx:
+                raise ValueError(f'{ea}·{eb} が集まりの外')
+            T[a, b] = idx[k]
+    return T
+
+
+def table_tensor(T):
+    """整数の表 (m, m) → 構造定数 C[a, b, g]（0/1, numpy）。"""
+    T = np.asarray(T); m = T.shape[0]; C = np.zeros((m, m, m))
+    C[np.arange(m)[:, None], np.arange(m)[None, :], T] = 1
+    return C
+
+
+def _tensor(table, m, gammas, like):
+    if table is None:
+        C = table_tensor(signed_table(m // 2, gammas))
+    elif getattr(table, 'ndim', np.ndim(table)) == 2:
+        C = table_tensor(table)
+    else:
+        return table if _xp(table).__name__ == 'torch' else _like(np.asarray(table, dtype=float), like)
+    return _like(C, like)
+
+
+def sv_mul(x, y, gammas=None, table=None):
+    """積 (x·y)_g = Σ_{a,b} C[a, b, g] n_a n_b を t で。n の上の正の数の積と和だけ。
+    table: None = ケイリー＝ディクソンの符号つき表（成分 2A, gammas で段ごとの符号）; 整数の表 (m, m)（table_of など）;
+    構造定数 C (m, m, m)（numpy か torch, 学習する重みでもよい）。
+    C ≥ 0 なら箱 [−1, 1) から出ず、各 (a, b) で Σ_g C = 1 なら総量はちょうど掛け算（table_laws で確かめられる）。"""
+    m = x.shape[-1]; nx, ny = n_of_t(x), n_of_t(y)
+    C = _tensor(table, m, gammas, nx)
     P = nx[..., :, None] * ny[..., None, :]
-    P = P.reshape(P.shape[:-2] + (4 * A * A,))
-    return t_of_n(P @ _like(_onehot(A, gammas), P))
+    return t_of_n(P.reshape(P.shape[:-2] + (m * m,)) @ C.reshape(m * m, m))
+
+
+def table_laws(table, tol=1e-9):
+    """表（整数 (m, m) か構造定数 (m, m, m)）の性質: 負でない・配分（Σ_g C = 1 = 総量が掛け算）・ラテン方陣（頂点どうしの積が頂点で、
+    左右どちらから掛けても並べ替え = 準群; 向きがぼやけない）・交換・結合・単位元の番号（なければ None）。"""
+    C = np.asarray(table_tensor(table) if np.ndim(table) == 2 else table, dtype=float); m = C.shape[0]
+    vertex = np.all((np.abs(C) < tol) | (np.abs(C - 1) < tol))
+    rows = C.sum(-1)
+    latin = bool(vertex and np.allclose(rows, 1) and np.allclose(C.sum(0), 1) and np.allclose(C.sum(1), 1))
+    left = np.einsum('abh,hcg->abcg', C, C); right = np.einsum('bch,ahg->abcg', C, C)
+    eye = np.eye(m); unit = None
+    for e in range(m):
+        if np.allclose(C[e], eye, atol=tol) and np.allclose(C[:, e], eye, atol=tol):
+            unit = e; break
+    return {'負でない': bool(np.all(C >= -tol)), '配分': bool(np.allclose(rows, 1, atol=tol)), 'ラテン方陣': latin,
+            '交換': bool(np.allclose(C, C.transpose(1, 0, 2), atol=tol)), '結合': bool(np.allclose(left, right, atol=tol)), '単位元': unit}
 
 
 def sv_add(x, y):
