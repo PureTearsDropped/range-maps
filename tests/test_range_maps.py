@@ -347,6 +347,11 @@ def test_float32_range():
         z1 = (R.normal(size=(1, 16)) * math.sqrt(v)).astype(f); z2 = (R.normal(size=(1, 16)) * math.sqrt(v)).astype(f)
         true = rm.cd_prod(z1.astype(np.float64), z2.astype(np.float64)); got = rm.unlift(rm.lift_mul(rm.lift(z1), rm.lift(z2))).astype(np.float64)
         assert np.abs(got - true).max() < 1e-6 * np.abs(true).max(), e
+    for M in (4, 8, 16):                                                                     # 極端から基準へ戻る: 10^e × 10^−e（両極の近くの組）
+        u = R.normal(size=(1, M)); u /= np.linalg.norm(u); w_ = R.normal(size=(1, M)); w_ /= np.linalg.norm(w_)
+        for e in (10, 30, 37):
+            got = rm.unlift(rm.lift_mul(rm.lift((u * 10.0 ** e).astype(f)), rm.lift((w_ * 10.0 ** -e).astype(f)))).astype(np.float64)
+            assert np.allclose(got, rm.cd_prod(u, w_), rtol=1e-5, atol=1e-6), (M, e)
     # lift と unlift の往復: float32 で 1e-30 〜 1e38 まで（|z|² を作らない）
     for v in (1e-30, 1e-5, 1.0, 1e5, 1e20, 1e30, 1e38):                                      # |z| が float32 の最大 3.4e38 未満
         zv = np.array([[v, -v / 2, 0, v / 3]], dtype=f); back = rm.unlift(rm.lift(zv))

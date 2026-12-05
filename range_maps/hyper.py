@@ -17,7 +17,8 @@
 
   Lift の座標のまま閉じた演算（どれも有理式で、球の上から出ない）:
       lift_mul   どの代数でも: D = (1 − h₁)(1 − h₂), p = a₁a₂（多元数の積）→ (2Dp, |p|² − D²)/(|p|² + D²)   = lift(z₁z₂)
-                 |z₁z₂| = |z₁||z₂| の代数（普通の型の A = 1, 2, 4, 8 = フルヴィッツ）では (a₁a₂, h₁ + h₂)/(1 + h₁h₂) に縮む（高さは ⊕）。
+                 |z₁z₂| = |z₁||z₂| の代数（普通の型の A = 1, 2, 4, 8 = フルヴィッツ）では数学的に (a₁a₂, h₁ + h₂)/(1 + h₁h₂) に縮む（高さは ⊕）。
+                 実装はどちらも射影座標で（簡単な形は float32 の 10³⁰ × 10⁻³⁰ で高さが ±1 に丸まり 0/0 になる）。
                  セデニオン・分解型でも一般形で成り立ち、零因子の積（p = 0）は始まり（南極 h = −1）に落ちる
       lift_add   d = ⟨a₁, a₂⟩（向きの交差項）, Q = 3 − h₁ − h₂ − h₁h₂ + 2d →
                  h = (1 + h₁ + h₂ − 3h₁h₂ + 2d)/Q,  a = 2((1 − h₂)a₁ + (1 − h₁)a₂)/Q          = lift(z₁ + z₂)。どの A でも
@@ -150,13 +151,11 @@ def _from_proj(xp, w, s_):
 
 
 def lift_mul(L1, L2, gammas=None):
-    """lift(z₁z₂) を Lift の座標のまま。普通の型の A = 1, 2, 4, 8 は (a₁a₂, h₁ + h₂)/(1 + h₁h₂)、それ以外は一般形。"""
-    A = L1.shape[-1] - 1
-    (a1, h1), (a2, h2) = _split(L1), _split(L2); xp = _xp(L1); p = cd_prod(a1, a2, gammas)
-    if A in NORMED and (gammas is None or all(g == -1 for g in gammas)):
-        d = 1 + h1 * h2; bad = d == 0; dd = _where(xp, bad, xp.ones_like(d), d)        # 南極 × 北極（0 × ∞）は南極と約束
-        return _cat(xp, [_where(xp, bad, xp.zeros_like(p), p / dd), _where(xp, bad, -xp.ones_like(d), (h1 + h2) / dd)])
-    w1, s1 = _renorm(xp, *_to_proj(xp, a1, h1)); w2, s2 = _renorm(xp, *_to_proj(xp, a2, h2))     # 一般形: (w₁w₂, s₁s₂)
+    """lift(z₁z₂) を Lift の座標のまま。どの代数でも射影座標 (w₁w₂, s₁s₂) で計算する。
+    （普通の型の 1, 2, 4, 8 次元では数学的に (a₁a₂, h₁ + h₂)/(1 + h₁h₂) と同じだが、その形は有限精度で両極の近くの組
+    （例: float32 で 10³⁰ × 10⁻³⁰）の高さが ±1 に丸まって 0/0 になるので使わない。）"""
+    (a1, h1), (a2, h2) = _split(L1), _split(L2); xp = _xp(L1)
+    w1, s1 = _renorm(xp, *_to_proj(xp, a1, h1)); w2, s2 = _renorm(xp, *_to_proj(xp, a2, h2))
     return _from_proj(xp, cd_prod(w1, w2, gammas), s1 * s2)
 
 
