@@ -107,11 +107,16 @@ line with a/0 = 0: the reachable point absorbs the unreachable one. The same con
 product is computed instead (10⁶⁰⁰ × 10⁻⁶⁰⁰ = 1 in float32).
 
 Zero only arises in a few ways: an exact 0 input, a product with exact 0, exact cancellation, a zero
-divisor — all truly 0 — or rounding of a small finite value. ∞ is never reached exactly, so s = 0
-always means overflow. `proj.mul_k` / `proj.add_k` carry a kind tag (`NORMAL`, `ROUNDED_ZERO`,
-`ROUNDED_INF`, `UNDETERMINED`): a true 0 times a rounded ∞ is exactly 0 (a computed result, not a
-convention, in either order); only rounded 0 × rounded ∞ and rounded ∞ − rounded ∞ are undetermined —
-they return 0 and say so with `UNDETERMINED`.
+divisor — all truly 0 — or rounding of a small finite value. ∞ is never reached exactly, so it only
+comes from overflow. `proj.mul_k` / `proj.add_k` treat a rounded value as a range, not a point: it
+keeps its direction and sits on the boundary, with a kind tag — `ROUNDED_ZERO` (above 0, at most the
+smallest normal number) and `ROUNDED_INF` (at least ≈ 1/that). Range arithmetic then decides:
+a true 0 times a rounded ∞ is exactly 0 (either order); rounded ∞ + rounded ∞ is ∞ when the
+directions are within 90° (|z₁ + z₂| ≥ the boundary). What stays unknown comes in two kinds:
+`UNKNOWN_NONZERO` (ε to ∞: not 0, size unknown — rounded 0 × rounded ∞, nearly opposite ∞ + ∞) and
+`UNKNOWN` (0 to ∞: may be 0, direction unknown — exactly opposite ∞ + ∞). Their representative value
+is the reference, size 1 (the middle of t ∈ [−1, 1]), in the known direction (or the real axis).
+Not ε: two large values rounded to ∞ usually differ by something large, so ε would claim a size.
 
 ## 4. Hypercomplex values (`hyper`)
 
@@ -262,8 +267,10 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    ∞ × 0（丸めで両端に落ちた後だけ起きる）は 0（始まり）と約束する（測度論の 0·∞ = 0、a/0 = 0 と同じ流儀: 届く点が届かない点を吸い込む; 左右どちらでも）。
    射影座標の指数つきでは遠さが E に残るので、約束に頼らず計算で出る（float32 で 10⁶⁰⁰ × 10⁻⁶⁰⁰ = 1）。
    0 の出方は限られる（0 の入力・0 との積・ちょうどの打ち消し・零因子 = 本当の 0、丸めで落ちた = 本当は有限）、∞ は丸めでしか出ない。
-   指数なしでも `proj.mul_k`・`add_k` が印（普通・丸めで 0・丸めで ∞・決まらない）を運ぶと、本当の 0 × 丸めの ∞ はちょうど 0（計算の結果、左右どちらでも）、
-   決まらないのは丸めの 0 × 丸めの ∞ と ∞ − ∞ だけで、そのときは 0 を返して印で知らせる。「1/n で符号が反転」「掛け算が ⊕ に閉じる」を満たすのは
+   指数なしでも `proj.mul_k`・`add_k` は丸めた値を 1 点でなく範囲として持つ（向きを残して境界に置き、印: 丸めで 0 = 0 より大きく境界以下・丸めで ∞ = 境界以上）。
+   範囲の計算で決まる: 本当の 0 × 丸めの ∞ はちょうど 0（左右どちらでも）、丸めの ∞ + 丸めの ∞ は向きが 90° 以内なら ∞。
+   不明は二種類: ε〜∞（0 ではないが大きさ不明 = 丸めの 0 × 丸めの ∞・ほぼ逆向きの ∞ + ∞）と 0〜∞（0 かもしれず向きも不明 = ちょうど逆向きの ∞ + ∞）。
+   代表値は基準 = 大きさ 1（t ∈ [−1, 1] の真ん中）、向きは分かればその向き。ε にしないのは、∞ に丸まった二つの差は普通は大きいから。「1/n で符号が反転」「掛け算が ⊕ に閉じる」を満たすのは
    (n^k − 1)/(n^k + 1) で、n = 0 でも滑らかなのは k が正の整数のとき（いちばん素直なのが k = 1）。足りないのは引き算だけ。
 4. **多元数** `hyper`: ケイリー＝ディクソンの積 `cd_prod`（段ごとの符号 γ, total-arith-cuda と同じ規約・依存なし）。
    `lift(z) = (2z/(1 + |z|²), (|z|² − 1)/(|z|² + 1))` は A+1 次元の単位球へ。高さ h は n = |z|² の t（|z| ではなく |z|²: |z| は原点で微分できない）、

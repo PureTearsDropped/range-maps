@@ -412,29 +412,38 @@ def test_inf_times_zero():
 
 
 def test_zero_kinds():
-    """0 の出方の印: 本当の 0 × 丸めの ∞ はちょうど 0、丸めの 0 × 丸めの ∞ と ∞ − ∞ だけが決まらない。"""
+    """丸めを範囲として持つ印: 本当の 0 × 丸めの ∞ はちょうど 0、丸めの 0 × 丸めの ∞ は ε〜∞（向きは分かる, 代表値は大きさ 1）、
+    ∞ + ∞ は向きが 90° 以内なら ∞・ほぼ逆向きなら ε〜∞・ちょうど逆向きなら 0〜∞。"""
     from range_maps import proj as P
     f = np.float32; E = np.eye(16)
     N = lambda z: (P.proj(np.asarray(z, dtype=f)), np.zeros(len(z), dtype=int))
-    big, small, zero, one = N([[1e30, 0, 0, 0]]), N([[1e-30, 0, 0, 0]]), N([[0, 0, 0, 0]]), N([[1, 0, 0, 0]])
-    bb, ss = P.mul_k(*big, *big), P.mul_k(*small, *small)
-    assert bb[1][0] == P.ROUNDED_INF and ss[1][0] == P.ROUNDED_ZERO
-    for a, b in [(zero, bb), (bb, zero)]:
-        Pz, k = P.mul_k(*a, *b); assert k[0] == P.NORMAL and np.allclose(Pz, [[0, 0, 0, 0, 1]])       # ちょうど 0（左右どちらでも）
-    assert P.mul_k(*ss, *bb)[1][0] == P.UNDETERMINED and P.mul_k(*ss, *one)[1][0] == P.ROUNDED_ZERO
+    size = lambda PK: np.linalg.norm(P.unproj(PK[0].astype(np.float64)))
+    zero, one = N([[0, 0, 0, 0]]), N([[1, 0, 0, 0]])
+    INF = P.mul_k(*N([[1e30, 0, 0, 0]]), *N([[1e30, 0, 0, 0]])); Z = P.mul_k(*N([[0, 1e-30, 0, 0]]), *N([[0, 1e-30, 0, 0]]))
+    assert INF[1][0] == P.ROUNDED_INF and size(INF) > 1e37 and Z[1][0] == P.ROUNDED_ZERO and 0 < size(Z) < 1e-37
+    assert np.allclose(P.unproj(Z[0].astype(np.float64))[0] / size(Z), [-1, 0, 0, 0])                 # 丸めの 0 も向き（j·j = −1）を持つ
+    for a, b in [(zero, INF), (INF, zero)]:
+        R_ = P.mul_k(*a, *b); assert R_[1][0] == P.NORMAL and size(R_) == 0                              # ちょうど 0（左右どちらでも）
+    for a, b in [(Z, INF), (INF, Z)]:
+        R_ = P.mul_k(*a, *b); assert R_[1][0] == P.UNKNOWN_NONZERO and abs(size(R_) - 1) < 1e-6           # ε〜∞, 代表値は大きさ 1
+        assert np.allclose(P.unproj(R_[0].astype(np.float64)), [[-1, 0, 0, 0]], atol=1e-6)               # 向きは分かる
+    assert P.mul_k(*Z, *N([[2, 0, 0, 0]]))[1][0] == P.ROUNDED_ZERO and P.mul_k(*INF, *one)[1][0] == P.ROUNDED_INF
     zd = P.mul_k(P.proj((E[1] + E[10])[None].astype(f)), np.zeros(1, int), P.proj((E[4] - E[15])[None].astype(f)), np.zeros(1, int))
-    assert zd[1][0] == P.NORMAL and np.allclose(P.unproj(zd[0]), 0)                                   # 零因子は本当の 0
+    assert zd[1][0] == P.NORMAL and size(zd) == 0                                                         # 零因子は本当の 0
     assert P.add_k(*N([[3, 1, 0, 0]]), *N([[-3, -1, 0, 0]]))[1][0] == P.NORMAL                         # ちょうどの打ち消し
-    nbb = P.mul_k(*N([[-1e30, 0, 0, 0]]), *big)
-    assert P.add_k(*bb, *nbb)[1][0] == P.UNDETERMINED and P.add_k(*bb, *one)[1][0] == P.ROUNDED_INF
-    # 同じ向きの ∞ + ∞ は ∞（向きも保つ）、直交する ∞ どうしも ∞
-    inf_x, inf_y, k0 = np.array([[1.0, 0, 0, 0, 0]]), np.array([[0, 1.0, 0, 0, 0]]), np.zeros(1, int)
-    assert np.allclose(P.add(inf_x, inf_x), inf_x) and P.add_k(inf_x, k0, inf_x, k0)[1][0] == P.ROUNDED_INF
-    assert np.allclose(P.add(inf_x, inf_y)[..., -1], 0) and np.allclose(P.add(inf_x, inf_y)[0, :2], [2 ** -0.5, 2 ** -0.5])
-    N_ = np.array([[0, 0, 0, 0, 1.0]]); one4 = rm.lift(np.array([[1.0, 0, 0, 0]]))                  # ちょうど北極（∞, 向きなし）
+    INFm = P.mul_k(*N([[-1e30, 0, 0, 0]]), *N([[1e30, 0, 0, 0]])); INFy = P.mul_k(*N([[0, 1e30, 0, 0]]), *N([[1e30, 0, 0, 0]]))
+    INFa = P.mul_k(*N([[-1e30, 1e29, 0, 0]]), *N([[1e30, 0, 0, 0]]))
+    assert P.add_k(*INF, *INF)[1][0] == P.ROUNDED_INF and P.add_k(*INF, *INFy)[1][0] == P.ROUNDED_INF
+    U = P.add_k(*INF, *INFm); assert U[1][0] == P.UNKNOWN and abs(size(U) - 1) < 1e-6                    # 0〜∞, 代表値は大きさ 1
+    assert P.add_k(*INF, *INFa)[1][0] == P.UNKNOWN_NONZERO
+    assert P.add_k(*INF, *one)[1][0] == P.ROUNDED_INF and P.add_k(*Z, *one)[1][0] == P.NORMAL
+    assert P.mul_k(*U, *one)[1][0] == P.UNKNOWN and P.mul_k(*U, *zero)[1][0] == P.NORMAL                 # 不明 × 本当の 0 = 0
+    # 同じ向きの ∞ + ∞ は ∞（印なしの add でも）、ちょうど北極
+    inf_x, inf_y = np.array([[1.0, 0, 0, 0, 0]]), np.array([[0, 1.0, 0, 0, 0]])
+    assert np.allclose(P.add(inf_x, inf_x), inf_x) and np.allclose(P.add(inf_x, inf_y)[0, :2], [2 ** -0.5, 2 ** -0.5])
+    N_ = np.array([[0, 0, 0, 0, 1.0]]); one4 = rm.lift(np.array([[1.0, 0, 0, 0]]))
     assert np.allclose(rm.lift_add(N_, one4), N_) and np.allclose(rm.lift_mul(N_, rm.lift(np.array([[2.0, 0, 0, 0]]))), N_)
-    assert np.allclose(rm.lift_add(N_, N_), N_) and np.allclose(P.unproj(P.proj_of_lift(N_)), 0)      # 読み戻しは a/0 = 0（lift_outside が 1）
-
+    assert np.allclose(rm.lift_add(N_, N_), N_) and np.allclose(P.unproj(P.proj_of_lift(N_)), 0)
 
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]

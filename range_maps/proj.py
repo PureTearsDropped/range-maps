@@ -155,49 +155,93 @@ def lift_of_proj_e(P, E):
     return lift_of_proj(_cat(xp, [w2, s2]))
 
 
-# ---------------------------------------------------------------- 0 の出方の印（指数なしの形で ∞ × 0 を決めるため）
-# 0 が出てくる道は限られている: 入力が 0・0 との積・ちょうどの打ち消し・零因子 → 本当の 0（始まりに届いた）。丸めで小さすぎて 0 に落ちた → 本当は有限。
-# ∞ は厳密な計算では届かないので、s = 0 は必ず「丸めであふれた」。印 k を値に添えると、
-#   本当の 0 × 何でも（丸めであふれた ∞ も本当は有限）= ちょうど 0（約束ではなく計算の結果）
-#   丸めの 0 × 丸めの ∞ だけが決まらない → 0（始まり）を返し、印 3 で知らせる
-NORMAL, ROUNDED_ZERO, ROUNDED_INF, UNDETERMINED = 0, 1, 2, 3
-_TINY = 2.0 ** -120                                                     # これより小さい積の大きさで 0 になったら丸め（零因子ではない）
+# ---------------------------------------------------------------- 丸めを範囲として持つ印（指数なしの形で ∞ × 0・∞ − ∞ を決める）
+# 0 が出てくる道は限られている: 0 の入力・0 との積・ちょうどの打ち消し・零因子 → 本当の 0。丸めで落ちた → 本当は有限。∞ は丸めでしか出ない。
+# 丸めた値は 1 点でなく範囲（境界の値と向きを持つ）:
+#   ROUNDED_ZERO  0 より大きく境界（その型の最小の正規数）以下, 向きは分かる     w = 向き·tiny, s = 1
+#   ROUNDED_INF   境界（≈ 1/tiny）以上, 向きは分かる                          w = 向き,      s = tiny
+#   UNKNOWN_NONZERO  ε〜∞: 0 ではないが大きさ不明（丸めの 0 × 丸めの ∞, ほぼ逆向きの ∞ + ∞）. 代表値は基準 = 大きさ 1, 向きは分かれば持つ
+#   UNKNOWN          0〜∞: 0 かもしれず向きも不明（ちょうど逆向きの ∞ + ∞）. 代表値は大きさ 1・実軸の向き（arg 0 = 0 と同じ約束）
+# 範囲どうしの計算で答えが決まる: 本当の 0 × 丸めの ∞ = ちょうど 0、丸めの ∞ + 丸めの ∞ は向きが 90° 以内なら ∞（|z₁ + z₂| ≥ 境界）。
+NORMAL, ROUNDED_ZERO, ROUNDED_INF, UNKNOWN_NONZERO, UNKNOWN = 0, 1, 2, 3, 4
+NAMES = {NORMAL: '普通', ROUNDED_ZERO: '丸めで 0（境界以下）', ROUNDED_INF: '丸めで ∞（境界以上）', UNKNOWN_NONZERO: 'ε〜∞（大きさ不明）', UNKNOWN: '0〜∞（大きさ・向き不明）'}
+_TINY_PROD = 2.0 ** -120                                                # これより小さい積の大きさで 0 になったら丸め（零因子ではない）
 
 
-def _kind_of(xp, P, k):
-    w, s = _split(P); wz = (_amax(xp, w) == 0)[..., 0]; sz = (s == 0)[..., 0]
-    k = xp.where(sz, xp.full_like(k, ROUNDED_INF), k)                  # s = 0 は必ず丸めの ∞
-    return wz, sz, k
+def _tiny(xp, x):
+    import numpy as np
+    return float(xp.finfo(x.dtype).tiny) if xp.__name__ == 'torch' else float(np.finfo(x.dtype).tiny)
+
+
+def _dir(xp, w):
+    """単位の向き（最大成分で割ってから測る; 0 は 0）。"""
+    m = _amax(xp, w); wn = _safe_div(xp, w, m); return _safe_div(xp, wn, _norm(xp, wn)[..., None])
+
+
+def _e0(xp, w):
+    return _cat(xp, [xp.ones_like(w[..., :1]), xp.zeros_like(w[..., 1:])])
+
+
+def _pack(xp, w, s):
+    return normalize(_cat(xp, [w, s]))
+
+
+def _K(xp, k, v):
+    return xp.full_like(k, v)
+
+
+def _state(xp, P, k):
+    w, s = _split(P)
+    zero = ((_amax(xp, w) == 0)[..., 0]) & (k == NORMAL)                # 本当の 0
+    inf = (k == ROUNDED_INF) | ((s == 0)[..., 0])                        # s = 0（ちょうど ∞ の入力）も丸めの ∞
+    return w, s, zero, inf, k == ROUNDED_ZERO, (k == UNKNOWN_NONZERO) | (k == UNKNOWN), k == UNKNOWN
 
 
 def mul_k(P1, k1, P2, k2, gammas=None):
     """印つきの積。返り値 (P, k)。"""
-    xp = _xp(P1); (w1, s1), (w2, s2) = _split(P1), _split(P2)
-    z1, i1, k1 = _kind_of(xp, P1, k1); z2, i2, k2 = _kind_of(xp, P2, k2)
-    exact0 = (z1 & (k1 == NORMAL)) | (z2 & (k2 == NORMAL))
-    undet = ((k1 == ROUNDED_ZERO) & (k2 == ROUNDED_INF)) | ((k1 == ROUNDED_INF) & (k2 == ROUNDED_ZERO))
+    xp = _xp(P1); tiny = _tiny(xp, P1)
+    w1, s1, z1, i1, r1, u1, uu1 = _state(xp, P1, k1); w2, s2, z2, i2, r2, u2, uu2 = _state(xp, P2, k2)
     w = cd_prod(w1, w2, gammas); s = s1 * s2
-    wz = (_amax(xp, w) == 0)[..., 0]; tiny = ((_amax(xp, w1) * _amax(xp, w2))[..., 0] < _TINY)
-    k = xp.where(k1 > k2, k1, k2)                                        # 丸めの印は引き継ぐ
-    k = xp.where(wz & ~z1 & ~z2 & tiny, xp.full_like(k, ROUNDED_ZERO), k)  # 積が小さすぎて 0 に
-    k = xp.where(wz & ~z1 & ~z2 & ~tiny & (k == NORMAL), xp.full_like(k, NORMAL), k)   # 零因子: 本当の 0
-    k = xp.where((s == 0)[..., 0] & ~(i1 | i2) & ~exact0, xp.full_like(k, ROUNDED_INF), k)
-    k = xp.where(exact0, xp.full_like(k, NORMAL), xp.where(undet, xp.full_like(k, UNDETERMINED), k))
-    P = normalize(_cat(xp, [w, s]))
-    zero = _cat(xp, [xp.zeros_like(w), xp.ones_like(s)])
-    return _where(xp, (exact0 | undet)[..., None], zero, P), k
+    ud = _dir(xp, cd_prod(_dir(xp, w1), _dir(xp, w2), gammas))           # 積の向き（丸めの前の向き）
+    one = _pack(xp, ud, xp.ones_like(s))                                  # 代表値: その向きの大きさ 1
+    base = _pack(xp, w, s)
+    under = ((_amax(xp, w) == 0)[..., 0]) & ~z1 & ~z2 & (((_amax(xp, w1) * _amax(xp, w2))[..., 0]) < _TINY_PROD)
+    over = ((s == 0)[..., 0]) & ~i1 & ~i2
+    k = _K(xp, k1, NORMAL)
+    k = xp.where(r1 | r2 | under, _K(xp, k, ROUNDED_ZERO), k)
+    k = xp.where(i1 | i2 | over, _K(xp, k, ROUNDED_INF), k)
+    k = xp.where((r1 & i2) | (i1 & r2), _K(xp, k, UNKNOWN_NONZERO), k)
+    k = xp.where(u1 | u2, xp.where(uu1 | uu2, _K(xp, k, UNKNOWN), _K(xp, k, UNKNOWN_NONZERO)), k)
+    k = xp.where(z1 | z2, _K(xp, k, NORMAL), k)                          # 本当の 0 × 何でも = ちょうど 0
+    P = base
+    P = _where(xp, ((k == ROUNDED_ZERO) & under)[..., None], _pack(xp, ud * tiny, xp.ones_like(s)), P)
+    P = _where(xp, ((k == ROUNDED_INF) & ((s == 0)[..., 0]))[..., None], _pack(xp, ud, xp.full_like(s, tiny)), P)
+    P = _where(xp, (k == UNKNOWN_NONZERO)[..., None], one, P)
+    P = _where(xp, (k == UNKNOWN)[..., None], _pack(xp, _e0(xp, w), xp.ones_like(s)), P)
+    P = _where(xp, (z1 | z2)[..., None], _cat(xp, [xp.zeros_like(w), xp.ones_like(s)]), P)
+    return P, k
 
 
 def add_k(P1, k1, P2, k2):
-    """印つきの和。丸めの ∞ どうしが打ち消して (0, 0) になったら決まらない（印 3）。"""
-    xp = _xp(P1); (w1, s1), (w2, s2) = _split(P1), _split(P2)
-    _, i1, k1 = _kind_of(xp, P1, k1); _, i2, k2 = _kind_of(xp, P2, k2)
-    m = xp.maximum(s1, s2); r1, r2 = _safe_div(xp, s1, m), _safe_div(xp, s2, m)
-    both_inf = i1 & i2
-    w = _where(xp, both_inf[..., None], w1 + w2, w1 * r2 + w2 * r1); s = s1 * r2     # ∞ + ∞ は向きを足す
-    wz = (_amax(xp, w) == 0)[..., 0]
-    k = xp.where(k1 > k2, k1, k2)
-    k = xp.where(i1 | i2, xp.full_like(k, ROUNDED_INF), xp.where((k1 == NORMAL) & (k2 == NORMAL), xp.full_like(k, NORMAL), k))
-    k = xp.where(both_inf & wz, xp.full_like(k, UNDETERMINED), k)
-    k = xp.where(~(i1 | i2) & ((s == 0)[..., 0]), xp.full_like(k, ROUNDED_INF), k)
-    return normalize(_cat(xp, [w, s])), k
+    """印つきの和。丸めの ∞ どうしは、向きが 90° 以内なら ∞、ほぼ逆向きなら ε〜∞、ちょうど逆向きなら 0〜∞。"""
+    xp = _xp(P1); tiny = _tiny(xp, P1)
+    w1, s1, z1, i1, r1, u1, uu1 = _state(xp, P1, k1); w2, s2, z2, i2, r2, u2, uu2 = _state(xp, P2, k2)
+    m = xp.maximum(s1, s2); q1, q2 = _safe_div(xp, s1, m), _safe_div(xp, s2, m)
+    both = (m == 0)[..., 0]
+    w = _where(xp, both[..., None], w1 + w2, w1 * q2 + w2 * q1); s = s1 * q2
+    base = _pack(xp, w, s)
+    d1, d2 = _dir(xp, w1), _dir(xp, w2); c = _dot(xp, d1, d2)[..., 0]; dsum = _dir(xp, d1 + d2)
+    k = _K(xp, k1, NORMAL)
+    k = xp.where(r1 & r2, _K(xp, k, ROUNDED_ZERO), k)                     # 丸めの 0 どうし（普通の値が来れば普通）
+    k = xp.where(r1 & z2 | z1 & r2, _K(xp, k, ROUNDED_ZERO), k)
+    k = xp.where(((s == 0)[..., 0]) & ~i1 & ~i2, _K(xp, k, ROUNDED_INF), k)   # 普通どうしであふれた
+    k = xp.where(i1 ^ i2, _K(xp, k, ROUNDED_INF), k)
+    bi = i1 & i2
+    k = xp.where(bi & (c >= 0), _K(xp, k, ROUNDED_INF), k)
+    k = xp.where(bi & (c < 0), xp.where((_amax(xp, d1 + d2) == 0)[..., 0], _K(xp, k, UNKNOWN), _K(xp, k, UNKNOWN_NONZERO)), k)
+    k = xp.where(u1 | u2, _K(xp, k, UNKNOWN), k)
+    P = base
+    P = _where(xp, ((k == ROUNDED_INF) & ((s == 0)[..., 0]))[..., None], _pack(xp, _dir(xp, w), xp.full_like(s, tiny)), P)
+    P = _where(xp, (k == UNKNOWN_NONZERO)[..., None], _pack(xp, dsum, xp.ones_like(s)), P)
+    P = _where(xp, (k == UNKNOWN)[..., None], _pack(xp, _e0(xp, w), xp.ones_like(s)), P)
+    return P, k
