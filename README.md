@@ -233,6 +233,20 @@ an integer E, moving powers of two (no rounding) when w or s gets small: float32
 thousand times and reads log₁₀|z| = 1000 (also 10⁻³³⁰). The Lift reading is pinned to a pole there;
 the exponent matters where the size itself is needed (`logsize_e`, unproj).
 
+### Calculus with ratios and products (`calculus`)
+
+Replace differences by ratios and sums by products (non-Newtonian calculus, Grossman–Katz;
+Volterra's product integral). For a positive scalar the derivative becomes the log-derivative
+n′/n and the integral the product integral n(0)·exp(∫ r dx); on t this is "differentiate the
+rapidity" (`log_deriv_t`, from neighbouring ⊖) and "accumulate with ⊕" (`product_integral_t`,
+t ← t ⊕ tanh(r·dx/2)), which never leaves [−1, 1). Here exponentials are the straight lines.
+
+For hypercomplex values the derivative splits into two, body ω = F⁻¹F′ and space Ω = F′F⁻¹
+(`log_deriv(F, dx, side)`), and the integral is the ordered exponential (`ordered_exp(w, dx, F0,
+side)`: F ← F·e^{ω dx} or e^{Ω dx}·F, midpoint rule, computed in lifted coordinates so it stays
+bounded). Ring products and loops (holonomies) are discrete versions of it. Checked against a fine
+RK4 solution of F′ = Fω and F′ = ΩF for a non-commuting quaternion ω (the two sides end 2.5 apart).
+
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
 
 - `PolarMap(row, chart)` maps z = r·e^{iθ} to chart(row(r))·e^{iθ}: the magnitude is mapped, the
@@ -258,7 +272,7 @@ the exponent matters where the size itself is needed (`logsize_e`, unproj).
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 26 checks (incl. float32 range, projective form, ∞ × 0, zero kinds)
+python tests/test_range_maps.py   # 27 checks (incl. float32 range, projective form, ∞ × 0, zero kinds)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -329,6 +343,9 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    演算のたびに最大成分 → √(|w|² + s²) の 2 段で割り直すので、Lift は割り算なしの (2ws, |w|² − s²)。和 (w₁s₂ + w₂s₁, s₁s₂)・積 (w₁w₂, s₁s₂)
    （分母が実数なので非可換・非結合・零因子に干渉しない）。最大成分の割り直しは微分できない所があるが、読み取りは 0 次同次なので関数は滑らかで勾配も正しい。
    指数つき z = (w/s)·2^E で float の範囲の外へも（float32 で 10 を 1000 回掛けて log₁₀|z| = 1000）。
+   **掛け算の世界の微分・積分** `calculus`（差を比に、和を積に = 非ニュートン微積分・Volterra の積の積分）: スカラーは対数微分 n′/n と積の積分
+   （t では「ラピディティの微分」と「⊕ で足し続ける」、[−1, 1) から出ない; この世界の直線は指数関数）。多元数は微分が左右に分かれ（体の側 F⁻¹F′・外の側 F′F⁻¹）、
+   積分は順序つきの指数（F ← F e^{ω dx} か e^{Ω dx} F、Lift の座標で有界）。円環の積・ループ（ホロノミー）はこの離散版。非可換な ω で細かい RK4 と照合（左右で 2.5 違う）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。

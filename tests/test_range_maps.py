@@ -543,6 +543,29 @@ def test_exp_log_pow():
     z0 = torch.zeros(1, 8, dtype=torch.float64, requires_grad=True); rm.lift_exp(z0).sum().backward(); assert torch.isfinite(z0.grad).all()   # |v| = 0 でも滑らか
 
 
+def test_calculus():
+    """掛け算の世界の微分・積分: 対数微分・積の積分（t のまま有界）、多元数の左右の対数微分と順序つきの指数。"""
+    dx = 0.01; x = np.arange(0, 5, dx)
+    r = 0.5 + np.sin(x); t = rm.t_of_n(np.exp(0.5 * x + 1 - np.cos(x)))
+    assert np.abs(rm.product_integral_t(r, dx, rm.t_of_n(1.0)) - t).max() < 1e-5
+    assert np.abs(rm.log_deriv_t(t, dx) - r[1:-1]).max() < 1e-4
+    big = rm.product_integral_t(np.full(2000, 50.0), dx, 0.0); assert np.all((big >= -1) & (big <= 1))     # 有界
+    om = lambda x: np.stack([0 * x, np.cos(x), np.sin(2 * x), 0.5 + 0 * x], -1)
+    def rk4(F, side, n=20000):
+        h = x[-1] / n; xx = 0.0
+        f = lambda F, x_: rm.cd_prod(F, om(np.array(x_))) if side == 'right' else rm.cd_prod(om(np.array(x_)), F)
+        for _ in range(n):
+            k1 = f(F, xx); k2 = f(F + h / 2 * k1, xx + h / 2); k3 = f(F + h / 2 * k2, xx + h / 2); k4 = f(F + h * k3, xx + h)
+            F = F + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4); xx += h
+        return F
+    F0 = np.array([2.0, 0, 0, 0]); ends = {}
+    for side in ('right', 'left'):
+        L = rm.ordered_exp(om(x), dx, F0, side); ends[side] = rk4(F0, side)
+        assert np.abs(rm.unlift(L[-1]) - ends[side]).max() < 1e-3, side                      # F′ = Fω / F′ = ΩF（中点則）
+        assert np.abs(rm.log_deriv(rm.unlift(L), dx, side) - om(x[1:-1])).max() < 1e-3, side  # 対数微分で ω を戻す
+    assert np.abs(ends['right'] - ends['left']).max() > 1                                      # 非可換: 左右で違う
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

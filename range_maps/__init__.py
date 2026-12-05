@@ -5,11 +5,12 @@
   座標  charts   n → t ∈ [−1, 1)（既定 Tanh）, ほかに確率・半角・ケーリー・arctan・ネイピア (1, e)。convert で相互に
   演算  ops      t の上で閉じた n の掛け算 ⊕・足し算 ⊞・べき・定数倍・定数足し; 有限精度で両端まで保つ補助座標の対 (1 − t, 1 + t)
   多元数 hyper    ケイリー＝ディクソンの積, lift（向きつきで [−1, 1) の高さを持つ単位球）と Lift の座標のまま閉じた積・和
+        calculus 掛け算の世界の微分・積分（対数微分・積の積分・左右の対数微分・順序つきの指数）
         proj     射影座標 z = w/s（内部の計算を有界に; 2 段の割り直し; Lift へ割り算なし; 指数つきで float の範囲の外へも）
         polar / quad   複素数・分解型・二次代数の極形式の行
   道具  choose（行の選び方・端の推定）, relators（自己関係・共役・はみ出し）
 """
-from . import rows, charts, ops, hyper, proj, polar, quad, choose, relators
+from . import rows, charts, ops, hyper, proj, calculus, polar, quad, choose, relators
 from .rows import RangeMap, RealLine, NonNegative, Probability, Interval, EmpiricalCDF, TailCDF, gpd_pwm
 from .charts import (Chart, Tanh, HalfAngle, Cayley, Arctan, Napier, NapierG, convert, LOG2,
                      g_of_logn, logn_of_g, dg_dlogn)
@@ -18,6 +19,7 @@ from .ops import (t_of_n, n_of_t, oplus, boxplus, ominus, tpow, recip, scale, sh
                   pair_of_n, pair_of_t, t_of_pair, logn_of_pair, pmul, padd, pdiv, ppow, precip)
 from .hyper import (NORMED, cd_prod, cd_conj, basis_squares, lift, lift_height, unlift, lift_outside,
                     lift_mul, lift_add, lift_conj, lift_neg, lift_inv, lift_div, cd_inv, cd_solve, lift_exp, lift_log, lift_pow, polar_tanh, polar_g, g_of_n, Stereo)
+from .calculus import log_deriv_t, product_integral_t, log_deriv, ordered_exp
 from .polar import PolarMap, SplitPolarMap, split_mul
 from .quad import QuadPolarMap
 from .choose import tail_shape, find_valley, suggest
