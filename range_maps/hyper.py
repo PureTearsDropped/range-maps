@@ -10,7 +10,7 @@
       h は n = |z|² の t（range_maps.ops）: z = 0 → −1（始まり, 届く）・|z| = 1 → 0（基準）・∞ → 1（届かない）
       a は向きを持ち、始まりと終わりで 0（向きの決まらない所で自然に消える）。z の有理式で、原点も含めて何回でも微分できる。
       |z| そのもの（原点で微分できない）ではなく |z|² を n にするのが要点。unlift(L) = a/(1 − h)。
-      有限精度: 北極の近く（|z| 大）では h が 1 に丸まるが、横 a ≈ 2z/|z|² は相対精度を保つ。|a|² + h² = 1 なので
+      有限精度: 北極の近く（|z| 大）では h が精度の上限（1 の一つ手前）で止まる（∞ = 北極には届かせない）が、横 a ≈ 2z/|z|² は相対精度を保つ。|a|² + h² = 1 なので
       1 − h = |a|²/(1 + h)、1 + h = |a|²/(1 − h) と引き算なしで出せる（_om, _op）。unlift と和・積はこれを使うので、
       h だけを見ると float32 では |z| ≈ 10⁴ で 1 に丸まるが、lift・unlift は |z|² を作らず a から読むので、普通の型の積（簡単な形）を重ねても
       float32 で 10³⁸ あたりまで大きさを保つ（測定: 10 の 30 乗まで相対 1e-7）。和と一般形の積も射影座標で計算するので同じ範囲まで。
@@ -35,7 +35,7 @@
       Stereo        向きだけを立体射影の座標 v で（射影の中心 = 実軸の逆向き）。|v| = tan(φ/2)
 numpy と torch のどちらでも動く。
 """
-from ._backend import _xp, _where, _cat, _norm, _safe_div
+from ._backend import _below, _xp, _where, _cat, _norm, _safe_div
 from .charts import g_of_logn
 
 NORMED = (1, 2, 4, 8)                                                  # |pq| = |p||q| と割り算が成り立つ次元（フルヴィッツ）; lift_mul の簡単な形が使える
@@ -85,12 +85,17 @@ def lift(z):
     big = r > 1
     zs = _where(xp, big, xp.zeros_like(z), z); w = _w(zs)                      # 小さい側の式は |z| ≤ 1 の値だけで（使わない側をあふれさせない）
     rb = _where(xp, big, r, xp.ones_like(r)); q = 1 / rb; u = _safe_div(xp, zn, nn); den = 1 + q * q
-    return _cat(xp, [_where(xp, big, 2 * u * q / den, zs * w), _where(xp, big, (1 - q * q) / den, 1 - w)])
+    return _open(xp, _cat(xp, [_where(xp, big, 2 * u * q / den, zs * w), _where(xp, big, (1 - q * q) / den, 1 - w)]))
+
+
+def _open(xp, L):
+    """Lift の高さを精度の上限で止める（北極 = ∞ には届かせない; 横 a はそのまま残すので大きさは読み戻せる）。"""
+    return _cat(xp, [L[..., :-1], _below(L[..., -1:])])
 
 
 def lift_height(z):
     """h = (|z|² − 1)/(|z|² + 1)（= n = |z|² の t）。"""
-    return 1 - _w(z)[..., 0]
+    return _below(1 - _w(z)[..., 0])
 
 
 def _om(xp, a, h):
@@ -113,8 +118,9 @@ def unlift(L):
 
 
 def lift_outside(L):
-    """ちょうど北極（a = 0, h = 1 = ∞, 届かない点）で 1。高さが 1 に丸まっただけの巨大な値（横に大きさが残る）は 0。"""
-    xp = _xp(L); h = L[..., -1]; pole = (h == 1) & (_amax(xp, L[..., :-1])[..., 0] == 0)
+    """北極（a = 0 で高さが精度の上限以上 = ∞ の位置; 演算は ∞ に届かせないので、外から渡されたときだけ）で 1。
+    高さが上限で止まっただけの巨大な値（横に大きさが残る）は 0。"""
+    xp = _xp(L); h = L[..., -1]; pole = (h >= _below(xp.ones_like(h))) & (_amax(xp, L[..., :-1])[..., 0] == 0)
     return _where(xp, pole, xp.ones_like(h), xp.zeros_like(h))
 
 
@@ -149,7 +155,7 @@ def _renorm(xp, w, s_):
 
 def _from_proj(xp, w, s_):
     w, s_ = _renorm(xp, w, s_); ww = _sq(xp, w); den = ww + s_ * s_          # 最大成分が 1 なので den ≥ 1
-    return _cat(xp, [2 * w * s_ / den, (ww - s_ * s_) / den])
+    return _open(xp, _cat(xp, [2 * w * s_ / den, (ww - s_ * s_) / den]))
 
 
 def lift_mul(L1, L2, gammas=None):
@@ -208,7 +214,7 @@ def cd_solve(a, b, side='right', gammas=None):
 def lift_inv(L):
     """lift(z⁺) = (ā, −h)。0（南極）の逆数は擬似逆で 0（南極のまま; 届かない北極を作らない）。"""
     xp = _xp(L); south = (L[..., -1:] == -1) & (_amax(xp, L[..., :-1]) == 0)      # ちょうど 0 だけ（高さが −1 に丸まった極小の値は横に大きさが残る）
-    return _where(xp, south, L, _cat(xp, [cd_conj(L[..., :-1]), -L[..., -1:]]))
+    return _open(xp, _where(xp, south, L, _cat(xp, [cd_conj(L[..., :-1]), -L[..., -1:]])))
 
 
 def lift_div(L1, L2, gammas=None, side='right'):
@@ -306,7 +312,7 @@ def lift_exp(z):
     xp = _xp(z); a, v = z[..., :1], z[..., 1:]
     nv = _norm(xp, v)[..., None]
     rot = _cat(xp, [xp.cos(nv), _sinc_mul(xp, v, nv)])
-    return _cat(xp, [_sech(xp, a) * rot, xp.tanh(a)])
+    return _open(xp, _cat(xp, [_sech(xp, a) * rot, xp.tanh(a)]))
 
 
 def _logsize(xp, a, h):
@@ -360,4 +366,6 @@ def lift_pow(L, p):
         out = _where(xp, south | north, pole(-1), out)                    # 0⁻ᵖ は擬似逆で 0、∞⁻ᵖ = 0
     else:
         out = _where(xp, south | north | (out[..., -1:] == out[..., -1:]), one, out)   # 0⁰ = 1（どこでも 1）
-    return out
+    return _open(xp, out)
+
+

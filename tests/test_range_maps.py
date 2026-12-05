@@ -335,7 +335,7 @@ def test_float32_range():
     L = rm.lift(u[:1]); z = u[0].astype(np.float64)[None]
     for i in range(1, 30):
         L = rm.lift_mul(L, rm.lift(u[i:i + 1])); z = rm.cd_prod(z, u[i:i + 1].astype(np.float64))
-    assert L.dtype == f and L[0, -1] == 1                                                             # 高さは 1 に丸まっている
+    assert L.dtype == f and L[0, -1] == np.nextafter(f(1), f(0))                                      # 高さは精度の上限（1 の一つ手前）で止まる
     zz = rm.unlift(L).astype(np.float64)
     assert abs(np.log10(np.linalg.norm(zz)) - 30) < 1e-3 and np.allclose(zz / np.linalg.norm(zz), z / np.linalg.norm(z), atol=1e-4)
     # 和と一般形の積（射影座標）も float32 の全域で: 大きさ 1e-30 〜 1e37 の同じ向き・逆向き・直交、セデニオンの積
@@ -742,6 +742,12 @@ def test_open_end():
             assert np.all(o < 1) and np.all(o >= -1), o
         assert np.all(rm.boxplus(near, near) >= near)                                         # 足すと大きくなる（前は 4 に飛んでいた）
         assert np.all(rm.pair_of_n(big)[..., 0] > 0)
+    for dt in (np.float32, np.float64):                                                      # Lift の高さも北極（∞）に届かない・大きさは読み戻せる
+        Z = np.array([[1e30, 0, 0, 0]], dtype=dt); L = rm.lift(Z)
+        hs = [L, rm.lift_mul(L, L), rm.lift_add(L, L), rm.lift_exp(np.array([[1e3, 0.5]], dtype=dt)), rm.lift_pow(L, 3.0), rm.lift_inv(rm.lift(np.array([[1e-30, 0, 0, 0]], dtype=dt)))]
+        for H in hs:
+            assert np.all(H[..., -1] < 1), H
+        assert abs(rm.unlift(L)[0, 0] / 1e30 - 1) < 1e-5 and rm.lift_outside(L)[0] == 0
     for ch, hi in ((rm.HalfAngle(), np.pi), (rm.NapierG(), 1.0), (rm.Napier(), np.e), (rm.ProbabilityChart(), 1.0), (rm.Arctan(), np.pi / 2)):
         assert ch.forward(np.array([1e6]))[0] < hi
     try:
