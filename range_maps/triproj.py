@@ -186,21 +186,23 @@ def _small(P):
 
 def _joint(X, Y):
     """二つの数の倍率をまとめて決める。積・和で作る積はどれも「X の成分 × Y の成分」なので、効くのは倍率の合計 k₁ + k₂ だけ。
-    合計は、小さい成分どうしの積が非正規数に落ちない所まで上げる（ただし v₁v₂ が 2^(maxexp − 6) を超えない所まで）、
-    超えていれば下げる。上げるのは v の小さいほうの数に、下げるのは小さい成分が非正規数に落ちない数から先に。
+    合計は、小さい成分どうしの積が非正規数に落ちない所まで上げる（ただし v₁v₂ が 2^(maxexp − 3) を超えない所まで: 対の a + b = 2v・|u| ≤ v/2 から
+    積の A + B ≤ 4v₁v₂、和の分子・分母 ≤ 6.75v₁v₂ なので、これでどの式もあふれない）、
+    超えていれば下げる。上げるのは v の小さいほうの数に、下げるのは小さい成分が非正規数に落ちない幅の大きい数から先に。
     同じ値を違う倍率で表した数を掛けても結果が変わらないように（レビュー指摘: 単位元 (0, ½, 0) を掛けると δ/2⁶¹ が消えた）。"""
     (u1, v1, r1), (u2, v2, r2) = X, Y; xp = _xp(u1); p, maxexp, tiny = _B._finfo(u1)
     s1, s2 = _small(X), _small(Y)
     if xp is np:                                                                         # 近道（numpy）: 合計の倍率が 0 になる範囲（境目は型から; 型で表せる数で比べる）
-        et0 = int(np.frexp(np.float64(tiny))[1]); vhi = 2.0 ** ((maxexp - 6) // 2); slo = 2.0 ** ((et0 + p) // 2 + 1)
+        et0 = int(np.frexp(np.float64(tiny))[1]); vhi = 2.0 ** ((maxexp - 3) // 2); slo = 2.0 ** ((et0 + p) // 2 + 1)
         if np.all((v1 < vhi) & (v2 < vhi) & (s1 >= slo) & (s2 >= slo)):
             return X, Y
     et = _exp2(xp, tiny * xp.ones_like(u1)); ev1, ev2 = _exp2(xp, v1), _exp2(xp, v2); es1, es2 = _exp2(xp, s1), _exp2(xp, s2)
-    room = (maxexp - 6) - (ev1 + ev2); need = (et + p) - (es1 + es2)
+    room = (maxexp - 3) - (ev1 + ev2); need = (et + p) - (es1 + es2)                  # v₁v₂ ≤ 2^(maxexp−3) ならどの式もあふれない（A+B ≤ 4v₁v₂・和の分母 ≤ 6.75v₁v₂）
     K = _f(xp, room < 0, room, xp.minimum(room, xp.maximum(need, xp.zeros_like(need))))
     up1 = ev1 <= ev2
     r1d, r2d = xp.maximum(es1 - et, xp.zeros_like(es1)), xp.maximum(es2 - et, xp.zeros_like(es2))   # 下げても非正規数に落ちない幅
-    d1 = -xp.minimum(-K, r1d); d2 = K - d1
+    first1 = r1d >= r2d                                                                  # 縮めるのは非正規数に落ちない幅の大きいほうから先に
+    d1 = _f(xp, first1, -xp.minimum(-K, r1d), K + xp.minimum(-K, r2d)); d2 = K - d1
     k1 = _f(xp, K >= 0, _f(xp, up1, K, xp.zeros_like(K)), d1); k2 = _f(xp, K >= 0, _f(xp, up1, xp.zeros_like(K), K), d2)
     return (_pow2(xp, u1, -k1), _pow2(xp, v1, -k1), r1), (_pow2(xp, u2, -k2), _pow2(xp, v2, -k2), r2)
 

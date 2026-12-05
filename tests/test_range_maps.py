@@ -1007,6 +1007,9 @@ def test_triproj_scale_invariance():
                     P = fn(X, (np.array([0], dt), np.array([2.0 ** kk], dt), np.array([0], np.int8)))
                     res.add((int(P[2][0]), Fr(float(P[0][0])) / Fr(float(P[1][0]))))
             assert len(res) == 1, (dt, u, v, r, res)
+        X = (np.array([d], dt), np.array([2.0 ** (fi.maxexp // 2 - 3)], dt), np.array([0], np.int8))     # 両方の倍率が極端（レビュー指摘: 縮めすぎて 50% ずれた）
+        P = rm.tp_mul(X, X); sx = Fr(float(d)) / Fr(float(X[1][0])); e = 2 * sx / (1 + sx * sx)
+        assert P[2][0] == 0 and abs(Fr(float(P[0][0])) / Fr(float(P[1][0])) - e) / e < 4 * fi.eps
 
 
 if __name__ == '__main__':
