@@ -93,8 +93,9 @@ def parallel(t1, t2):
     """n₁n₂/(n₁ + n₂) の t（並列の和, 1/(1/n₁ + 1/n₂)）= (t₁ + t₂ + 3t₁t₂ − 1)/(3 + t₁ + t₂ − t₁t₂)。
     単位元は届かない 1、−1 は吸い込む（0 と何を並べても 0; 両方 −1 も −1）。t > −1 では recip で ⊞ と入れ替わる:
     recip(t₁ ⊞ t₂) = parallel(recip t₁, recip t₂)。−1 が入るとこの対応だけ崩れる（−1 の逆数は −1 なので）。"""
-    xp = _xp(t1 * t2); start = (t1 == -1) | (t2 == -1)                              # 偽 −1 は吸い込む
-    return xp.where(start, -xp.ones_like(t1 * t2), -boxplus(-t1, -t2))                # recip の双対 −(−t₁ ⊞ −t₂): ⊞ はどの場所でも精度が良い
+    xp = _xp(t1 * t2); t1, t2 = _below(t1), _below(t2)                               # 入力の 1 は精度の上限として（−1 に反転して ⊞ の単位元にしない）
+    start = (t1 == -1) | (t2 == -1)                                                    # 偽 −1 は吸い込む
+    return _below(xp.where(start, -xp.ones_like(t1 * t2), -boxplus(-t1, -t2)))         # recip の双対 −(−t₁ ⊞ −t₂): ⊞ はどの場所でも精度が良い
 
 
 def scale(t, c):
