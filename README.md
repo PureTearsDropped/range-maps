@@ -117,6 +117,10 @@ directions are within 90° (|z₁ + z₂| ≥ the boundary). What stays unknown 
 `UNKNOWN` (0 to ∞: may be 0, direction unknown — exactly opposite ∞ + ∞). Their representative value
 is the reference, size 1 (the middle of t ∈ [−1, 1]), in the known direction (or the real axis).
 Not ε: two large values rounded to ∞ usually differ by something large, so ε would claim a size.
+Passing `rng` (a numpy or torch Generator) samples unknown values instead — the size's t uniform on
+(−1, 1) (or [−1, 1) for `UNKNOWN`), the known direction kept, an unknown direction uniform on the
+sphere — like stochastic rounding: noise during training, the representative (its mean, t = 0) for
+evaluation. Sampled values carry no gradient from the inputs (they were undetermined anyway).
 
 ## 4. Hypercomplex values (`hyper`)
 
@@ -270,7 +274,9 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    指数なしでも `proj.mul_k`・`add_k` は丸めた値を 1 点でなく範囲として持つ（向きを残して境界に置き、印: 丸めで 0 = 0 より大きく境界以下・丸めで ∞ = 境界以上）。
    範囲の計算で決まる: 本当の 0 × 丸めの ∞ はちょうど 0（左右どちらでも）、丸めの ∞ + 丸めの ∞ は向きが 90° 以内なら ∞。
    不明は二種類: ε〜∞（0 ではないが大きさ不明 = 丸めの 0 × 丸めの ∞・ほぼ逆向きの ∞ + ∞）と 0〜∞（0 かもしれず向きも不明 = ちょうど逆向きの ∞ + ∞）。
-   代表値は基準 = 大きさ 1（t ∈ [−1, 1] の真ん中）、向きは分かればその向き。ε にしないのは、∞ に丸まった二つの差は普通は大きいから。「1/n で符号が反転」「掛け算が ⊕ に閉じる」を満たすのは
+   代表値は基準 = 大きさ 1（t ∈ [−1, 1] の真ん中）、向きは分かればその向き。ε にしないのは、∞ に丸まった二つの差は普通は大きいから。
+   rng を渡すと不明を乱数で引く（大きさの t を一様に・分かる向きは保ち・不明な向きは球の上で一様に）= 確率的丸めと同じ考え方:
+   学習中は揺らぎ、評価では代表値（乱数の平均 t = 0）。乱数で埋めた値に入力からの勾配は流れない。「1/n で符号が反転」「掛け算が ⊕ に閉じる」を満たすのは
    (n^k − 1)/(n^k + 1) で、n = 0 でも滑らかなのは k が正の整数のとき（いちばん素直なのが k = 1）。足りないのは引き算だけ。
 4. **多元数** `hyper`: ケイリー＝ディクソンの積 `cd_prod`（段ごとの符号 γ, total-arith-cuda と同じ規約・依存なし）。
    `lift(z) = (2z/(1 + |z|²), (|z|² − 1)/(|z|² + 1))` は A+1 次元の単位球へ。高さ h は n = |z|² の t（|z| ではなく |z|²: |z| は原点で微分できない）、

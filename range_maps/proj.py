@@ -163,6 +163,9 @@ def lift_of_proj_e(P, E):
 #   UNKNOWN_NONZERO  ε〜∞: 0 ではないが大きさ不明（丸めの 0 × 丸めの ∞, ほぼ逆向きの ∞ + ∞）. 代表値は基準 = 大きさ 1, 向きは分かれば持つ
 #   UNKNOWN          0〜∞: 0 かもしれず向きも不明（ちょうど逆向きの ∞ + ∞）. 代表値は大きさ 1・実軸の向き（arg 0 = 0 と同じ約束）
 # 範囲どうしの計算で答えが決まる: 本当の 0 × 丸めの ∞ = ちょうど 0、丸めの ∞ + 丸めの ∞ は向きが 90° 以内なら ∞（|z₁ + z₂| ≥ 境界）。
+# rng（numpy の Generator か torch の Generator）を渡すと、不明の値を代表値の代わりに乱数で引く（学習中の揺らぎ; 代表値はその平均 t = 0）:
+#   大きさ: t = (|z|² − 1)/(|z|² + 1) を (−1, 1) で一様に（ε〜∞）/ [−1, 1) で一様に（0〜∞）。射影座標で (u√(1 + t), √(1 − t))（割り算なし）
+#   向き: 分かっていればその向き、0〜∞ では球の上で一様に。乱数で埋めた値には入力からの勾配は流れない（もともと決まらない）
 NORMAL, ROUNDED_ZERO, ROUNDED_INF, UNKNOWN_NONZERO, UNKNOWN = 0, 1, 2, 3, 4
 NAMES = {NORMAL: '普通', ROUNDED_ZERO: '丸めで 0（境界以下）', ROUNDED_INF: '丸めで ∞（境界以上）', UNKNOWN_NONZERO: 'ε〜∞（大きさ不明）', UNKNOWN: '0〜∞（大きさ・向き不明）'}
 _TINY_PROD = 2.0 ** -120                                                # これより小さい積の大きさで 0 になったら丸め（零因子ではない）
@@ -190,6 +193,28 @@ def _K(xp, k, v):
     return xp.full_like(k, v)
 
 
+def _uniform(xp, like, shape, rng):
+    if xp.__name__ == 'torch':
+        return xp.rand(shape, generator=rng, dtype=like.dtype, device=like.device)
+    return rng.random(shape).astype(like.dtype)
+
+
+def _normal(xp, like, shape, rng):
+    if xp.__name__ == 'torch':
+        return xp.randn(shape, generator=rng, dtype=like.dtype, device=like.device)
+    return rng.standard_normal(shape).astype(like.dtype)
+
+
+def _random_size(xp, u, rng, lo):
+    """向き u（単位）と、t ∈ (lo, 1) 一様の大きさ → 射影座標 (u√(1 + t), √(1 − t))。"""
+    t = lo + (1 - lo) * _uniform(xp, u, u.shape[:-1] + (1,), rng)
+    return normalize(_cat(xp, [u * xp.sqrt(1 + t), xp.sqrt(1 - t)]))
+
+
+def _random_dir(xp, w, rng):
+    return _dir(xp, _normal(xp, w, w.shape, rng))
+
+
 def _state(xp, P, k):
     w, s = _split(P)
     zero = ((_amax(xp, w) == 0)[..., 0]) & (k == NORMAL)                # 本当の 0
@@ -197,8 +222,8 @@ def _state(xp, P, k):
     return w, s, zero, inf, k == ROUNDED_ZERO, (k == UNKNOWN_NONZERO) | (k == UNKNOWN), k == UNKNOWN
 
 
-def mul_k(P1, k1, P2, k2, gammas=None):
-    """印つきの積。返り値 (P, k)。"""
+def mul_k(P1, k1, P2, k2, gammas=None, rng=None):
+    """印つきの積。返り値 (P, k)。rng を渡すと不明の値を乱数で引く。"""
     xp = _xp(P1); tiny = _tiny(xp, P1)
     w1, s1, z1, i1, r1, u1, uu1 = _state(xp, P1, k1); w2, s2, z2, i2, r2, u2, uu2 = _state(xp, P2, k2)
     w = cd_prod(w1, w2, gammas); s = s1 * s2
@@ -216,14 +241,18 @@ def mul_k(P1, k1, P2, k2, gammas=None):
     P = base
     P = _where(xp, ((k == ROUNDED_ZERO) & under)[..., None], _pack(xp, ud * tiny, xp.ones_like(s)), P)
     P = _where(xp, ((k == ROUNDED_INF) & ((s == 0)[..., 0]))[..., None], _pack(xp, ud, xp.full_like(s, tiny)), P)
-    P = _where(xp, (k == UNKNOWN_NONZERO)[..., None], one, P)
-    P = _where(xp, (k == UNKNOWN)[..., None], _pack(xp, _e0(xp, w), xp.ones_like(s)), P)
+    if rng is None:
+        one_u, one_x = one, _pack(xp, _e0(xp, w), xp.ones_like(s))
+    else:
+        one_u, one_x = _random_size(xp, ud, rng, -1.0), _random_size(xp, _random_dir(xp, w, rng), rng, -1.0)
+    P = _where(xp, (k == UNKNOWN_NONZERO)[..., None], one_u, P)
+    P = _where(xp, (k == UNKNOWN)[..., None], one_x, P)
     P = _where(xp, (z1 | z2)[..., None], _cat(xp, [xp.zeros_like(w), xp.ones_like(s)]), P)
     return P, k
 
 
-def add_k(P1, k1, P2, k2):
-    """印つきの和。丸めの ∞ どうしは、向きが 90° 以内なら ∞、ほぼ逆向きなら ε〜∞、ちょうど逆向きなら 0〜∞。"""
+def add_k(P1, k1, P2, k2, rng=None):
+    """印つきの和。丸めの ∞ どうしは、向きが 90° 以内なら ∞、ほぼ逆向きなら ε〜∞、ちょうど逆向きなら 0〜∞。rng で不明を乱数に。"""
     xp = _xp(P1); tiny = _tiny(xp, P1)
     w1, s1, z1, i1, r1, u1, uu1 = _state(xp, P1, k1); w2, s2, z2, i2, r2, u2, uu2 = _state(xp, P2, k2)
     m = xp.maximum(s1, s2); q1, q2 = _safe_div(xp, s1, m), _safe_div(xp, s2, m)
@@ -242,6 +271,10 @@ def add_k(P1, k1, P2, k2):
     k = xp.where(u1 | u2, _K(xp, k, UNKNOWN), k)
     P = base
     P = _where(xp, ((k == ROUNDED_INF) & ((s == 0)[..., 0]))[..., None], _pack(xp, _dir(xp, w), xp.full_like(s, tiny)), P)
-    P = _where(xp, (k == UNKNOWN_NONZERO)[..., None], _pack(xp, dsum, xp.ones_like(s)), P)
-    P = _where(xp, (k == UNKNOWN)[..., None], _pack(xp, _e0(xp, w), xp.ones_like(s)), P)
+    if rng is None:
+        one_u, one_x = _pack(xp, dsum, xp.ones_like(s)), _pack(xp, _e0(xp, w), xp.ones_like(s))
+    else:
+        one_u, one_x = _random_size(xp, dsum, rng, -1.0), _random_size(xp, _random_dir(xp, w, rng), rng, -1.0)
+    P = _where(xp, (k == UNKNOWN_NONZERO)[..., None], one_u, P)
+    P = _where(xp, (k == UNKNOWN)[..., None], one_x, P)
     return P, k

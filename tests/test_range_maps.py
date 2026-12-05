@@ -438,6 +438,14 @@ def test_zero_kinds():
     assert P.add_k(*INF, *INFa)[1][0] == P.UNKNOWN_NONZERO
     assert P.add_k(*INF, *one)[1][0] == P.ROUNDED_INF and P.add_k(*Z, *one)[1][0] == P.NORMAL
     assert P.mul_k(*U, *one)[1][0] == P.UNKNOWN and P.mul_k(*U, *zero)[1][0] == P.NORMAL                 # 不明 × 本当の 0 = 0
+    # rng を渡すと不明を乱数で引く: ε〜∞ は向きを保ち大きさの t が (−1, 1) で一様（平均 ≈ 0 = 代表値）
+    g = np.random.default_rng(0); Zr, Ir = (np.repeat(x, 4000, 0) for x in Z), (np.repeat(x, 4000, 0) for x in INF)
+    Rr, kr = P.mul_k(*Zr, *Ir, rng=g); tt = P.lift_of_proj(Rr.astype(np.float64))[:, -1]
+    assert np.all(kr == P.UNKNOWN_NONZERO) and abs(tt.mean()) < 0.05 and tt.min() > -1 and tt.max() < 1 and np.histogram(tt, 4, (-1, 1))[0].min() > 800
+    dirs = P.unproj(Rr.astype(np.float64)); assert np.allclose(dirs / np.linalg.norm(dirs, axis=-1, keepdims=True), [[-1, 0, 0, 0]], atol=1e-5)
+    Ur, ku = P.add_k(*(np.repeat(x, 2000, 0) for x in INF), *(np.repeat(x, 2000, 0) for x in INFm), rng=g)
+    du = P.unproj(Ur.astype(np.float64)); du /= np.linalg.norm(du, axis=-1, keepdims=True)
+    assert np.all(ku == P.UNKNOWN) and np.abs(du.mean(0)).max() < 0.06                                    # 0〜∞ の向きは球の上で一様
     # 同じ向きの ∞ + ∞ は ∞（印なしの add でも）、ちょうど北極
     inf_x, inf_y = np.array([[1.0, 0, 0, 0, 0]]), np.array([[0, 1.0, 0, 0, 0]])
     assert np.allclose(P.add(inf_x, inf_x), inf_x) and np.allclose(P.add(inf_x, inf_y)[0, :2], [2 ** -0.5, 2 ** -0.5])
