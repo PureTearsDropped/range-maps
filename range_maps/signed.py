@@ -33,13 +33,13 @@
   そのとき増幅 s(a, b) = Σ_g |c| が組ごとに違い、大きさが向きに依存する（sv_mul_f はその倍率も扱う）。
   構造定数の数: 一般の C は m³ 個。整数の表（ラテン方陣など）なら m² 個で、積も各 g に集まる項を足すだけ（O(m²)）。
 
-  有界性: sv_mul・sv_factor・sv_mul_f（対）・sv_unfactor は途中で n を作らず、どの値も [−1, 1]（対は [0, 2]）に収まる。
-  届かない終わり 1 には丸めでだけ届き（float64 で総量 ≳ 10¹⁵ の t, 対では ≳ 10³⁰⁸）、そこから先も NaN にならない
-  （丸めで 1 の成分があれば向きはそこだけに集まる）。有界でないのは sv_factor(x, log=True) だけ（深さを優先するときに選ぶ）。
+  有界性: sv_mul・sv_factor・sv_mul_f（対）・sv_unfactor は途中で n を作らず、どの値も [−1, 1)（対の a = 1 − t は 0 にしない）に収まる。
+  届かない終わり 1 には丸めでも届かず、その一つ手前で止まる（float64 で総量 ≳ 10¹⁵ の t, 対では ≳ 10³⁰⁸）。そこから先も NaN にならない
+  （1 の一つ手前に止まった成分は向きのほとんどを持つ）。有界でないのは sv_factor(x, log=True) だけ（深さを優先するときに選ぶ）。
   numpy と torch のどちらでも動く。
 """
 import numpy as np
-from ._backend import _xp, _cat, _safe_div, _like
+from ._backend import _xp, _cat, _safe_div, _like, _below, _floor_tiny
 from .ops import t_of_n, n_of_t, boxplus
 from .hyper import cd_prod
 
@@ -154,7 +154,7 @@ def sv_factor(x, log=False):
               （float64 で総量 ≈ 10^±308, float32 で 10^±38 を越えると a か b が 0 = 端そのものに落ちる）。
     log=True : log 総量（実数一つ, 積は足し算）— 有界ではないが、深い鎖でもアンダーフローもオーバーフローもしない
               （float64 で log が 10³⁰⁸ まで）。総量 0（全部偽）は −inf。"""
-    xp = _xp(x); a, b = 1 - x, 1 + x                                                  # 成分ごとの対, n_k = b_k/a_k を作らない
+    xp = _xp(x); a, b = _floor_tiny(1 - x), 1 + x                                     # 成分ごとの対, n_k = b_k/a_k を作らない（入力が 1 でも a > 0）
     amin = a.amin(-1, keepdim=True) if xp.__name__ == 'torch' else a.min(-1, keepdims=True)
     zero, pos = a == 0, amin > 0
     w = xp.where(zero, b, xp.where(pos, b * amin / xp.where(zero, xp.ones_like(a), a), xp.zeros_like(a)))   # w_k = n_k · amin ≤ b_k
@@ -165,7 +165,8 @@ def sv_factor(x, log=False):
         return xp.where(~p0, xp.inf * one, xp.where(W > 0, L, -xp.inf * one)), d
     den = W + am                                                                      # 総量 N = W/amin の対 (2/(N+1), 2N/(N+1)) = (2amin, 2W)/(W + amin)
     P = _cat(xp, [(2 * am / xp.where(den > 0, den, xp.ones_like(den)))[..., None], (2 * W / xp.where(den > 0, den, xp.ones_like(den)))[..., None]])
-    return xp.where((den > 0)[..., None], P, _like(np.array([2.0, 0.0]), P) * xp.ones_like(P)), d
+    P = xp.where((den > 0)[..., None], P, _like(np.array([2.0, 0.0]), P) * xp.ones_like(P))
+    return _cat(xp, [_floor_tiny(P[..., :1]), P[..., 1:]]), d
 
 
 def _is_log(f):
@@ -190,10 +191,10 @@ def sv_unfactor(f):
     if _is_log(f):                                                                    # t_k = tanh((log N + log d_k)/2), d_k = 0 は −1
         L, d = f; pos = d > 0
         u = L[..., None] + xp.log(xp.where(pos, d, xp.ones_like(d)))
-        return xp.where(pos, xp.tanh(0.5 * u), -xp.ones_like(d))
-    P, d = f; a, b = P[..., :1], P[..., 1:]
+        return _below(xp.where(pos, xp.tanh(0.5 * u), -xp.ones_like(d)))
+    P, d = f; a, b = _floor_tiny(P[..., :1]), P[..., 1:]
     num, den = d * b - a, d * b + a
-    return _safe_div(xp, num, den) + (den == 0) * -1.0
+    return _below(_safe_div(xp, num, den) + (den == 0) * -1.0)
 
 
 def table_signed(c):

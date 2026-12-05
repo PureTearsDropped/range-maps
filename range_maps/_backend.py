@@ -1,5 +1,6 @@
 # ⚠️ 生成AI使用・要検証 / AI-assisted; verify.
 """numpy と torch のどちらの配列でも同じ式で動かすための小さな道具（内部用）。"""
+import math
 import numpy as np
 
 
@@ -58,3 +59,25 @@ def _like(v, x):
     if xp.__name__ == 'torch':
         return xp.as_tensor(v, dtype=x.dtype, device=x.device)
     return v
+
+
+def _below(y, hi=1.0):
+    """届かない終わり hi の一つ手前（その型で hi より小さい最大の数）で止める。丸めでも終わりには届かせない（[−1, 1) の「)」を守る）。"""
+    xp = _xp(y)
+    if xp.__name__ == 'torch':
+        import torch
+        h = torch.as_tensor(hi, dtype=y.dtype, device=y.device)
+        return torch.minimum(y, torch.nextafter(h, torch.as_tensor(-math.inf, dtype=y.dtype, device=y.device)))
+    y = np.asarray(y); dt = y.dtype if np.issubdtype(y.dtype, np.floating) else np.float64
+    return np.minimum(y, np.nextafter(dt.type(hi), dt.type(-np.inf)))
+
+
+def _floor_tiny(a):
+    """補助座標の対の a = 1 − t を 0 にしない（その型の 0 より大きい最小の数 = 非正規数の最小で止める = 終わりの一つ手前）。"""
+    xp = _xp(a)
+    if xp.__name__ == 'torch':
+        import torch
+        z = torch.zeros((), dtype=a.dtype, device=a.device)
+        return torch.maximum(a, torch.nextafter(z, torch.ones_like(z)))
+    a = np.asarray(a); dt = a.dtype if np.issubdtype(a.dtype, np.floating) else np.dtype(np.float64)
+    return np.maximum(a, np.nextafter(dt.type(0), dt.type(1)))

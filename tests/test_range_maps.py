@@ -23,7 +23,7 @@ def test_rows_three_points_and_roundtrip():
     assert t[0] == -1 and abs(t[1]) < 1e-9 and t[2] < 1 + 1e-15          # 始まり 0 は −1 に届く・中央値が基準・∞ の側は 1 に近づく
     assert _roundtrip(m, p) < 1e-6 and np.all(np.diff(m.t(np.sort(p))) >= 0)
     q = R.random(5000)
-    m = rm.Probability(); assert list(m.t(np.array([0.0, 0.5, 1.0]))) == [-1, 0, 1]
+    m = rm.Probability(); assert list(m.t(np.array([0.0, 0.5, 1.0]))) == [-1, 0, np.nextafter(1.0, 0)]     # p = 1 も終わりの一つ手前
     assert _roundtrip(m, q[(q > 1e-6) & (q < 1 - 1e-6)]) < 1e-6
     m = rm.Interval(0, 10).fit(q * 10); assert abs(m.t(np.median(q * 10))) < 1e-9 and _roundtrip(m, q * 10) < 1e-6
     assert np.allclose(m.n(np.array([2.0, 7.0])), np.exp(m.logn(np.array([2.0, 7.0]))))
@@ -324,12 +324,12 @@ def test_float32_range():
     for k in range(1, 41):
         t = rm.oplus(t, t10); P = rm.pmul(P, P10)
         assert P.dtype == f and abs(rm.logn_of_pair(P.astype(np.float64)) / math.log(10) - k) < 2e-4 * k, k     # 対は 10⁴⁰ まで（float32 の最大 3e38 を超えても）
-    assert t == 1                                                                                     # t だけでは 1 に丸まっている
+    assert t < 1 and t == np.nextafter(f(1), f(0))                                                    # t だけでは 1 の一つ手前で止まる（届かない）
     Q = rm.pair_of_n(np.array(1e-30, dtype=f)); S = rm.padd(Q, Q)                                        # 小さい側も（b に持つ）
     assert abs(rm.logn_of_pair(S.astype(np.float64)) - math.log(2e-30)) < 1e-4
     assert np.allclose(rm.precip(P10), rm.pair_of_n(np.array(0.1, dtype=f)), atol=1e-7)
     assert np.allclose(rm.ppow(P10, 3), rm.pair_of_n(np.array(1000.0, dtype=f)), rtol=1e-5)
-    I = rm.pair_of_n(np.array([0.0, np.inf])); assert np.array_equal(I, [[2, 0], [0, 2]])               # 0 と ∞ もちょうど表せる
+    I = rm.pair_of_n(np.array([0.0, np.inf])); assert np.array_equal(I, [[2, 0], [np.nextafter(0.0, 1), 2]])  # 0 はちょうど・∞ は終わりの一つ手前
     # Lift: 大きさ 10 の四元数を 30 回掛けて、float32 のまま読み戻す（h は 1 に丸まるが a が大きさを持つ）
     R = np.random.default_rng(5); u = R.normal(size=(30, 4)).astype(f); u = 10 * u / np.linalg.norm(u, axis=-1, keepdims=True)
     L = rm.lift(u[:1]); z = u[0].astype(np.float64)[None]
@@ -658,7 +658,7 @@ def test_signed_precision_and_smooth():
     with np.errstate(divide='ignore', invalid='ignore'):                                      # t の道は途中で 1 に丸まり、その先は 1/0
         for _ in range(9):
             x = rm.sv_mul(x, x0); f = rm.sv_mul_f(f, rm.sv_factor(x0))
-    assert np.all((x >= -1) & (x <= 1)) and np.any(x == 1)                                  # t のままでも NaN にならず、丸めで終わり 1 に届くだけ
+    assert np.all((x >= -1) & (x < 1)) and np.any(x == np.nextafter(1.0, 0))                 # t のままでも NaN にならず、終わりの一つ手前で止まる
     a, b = f[0][..., 0], f[0][..., 1]; assert np.allclose(np.log(b / a), 10 * logN, rtol=1e-12)  # 対なら総量 ≈ 10⁶³ を相対精度で
     assert np.allclose(f[1].sum(-1), 1) and np.all(f[1] >= 0)
     y = rm.sv_unfactor(rm.sv_mul_f(rm.sv_factor(x0[:, :]), rm.sv_factor(x0)))
@@ -712,9 +712,9 @@ def test_signed_review_points():
     fp, fl = rm.sv_factor(x0), rm.sv_factor(x0, log=True); L0 = fl[0]
     for _ in range(80):                                                                       # 総量 ≈ (2·10⁶)⁸¹ ≈ 10⁵¹⁰
         fp = rm.sv_mul_f(fp, rm.sv_factor(x0)); fl = rm.sv_mul_f(fl, rm.sv_factor(x0, log=True))
-    assert np.any(fp[0][..., 0] == 0) and np.all((fp[0] >= 0) & (fp[0] <= 2))                # 対は float64 の下限で尽きる（有界のまま端に）
-    y = rm.sv_unfactor(fp); assert not np.isnan(y).any() and np.all((y >= -1) & (y <= 1))
-    P, dd = rm.sv_factor(np.array([[0.5, 1.0, -1, 0.2]])); assert np.allclose(P, [[0, 2]]) and np.allclose(dd, [[0, 1, 0, 0]])
+    assert np.any(fp[0][..., 0] == np.nextafter(0.0, 1)) and np.all((fp[0] > 0) & (fp[0] <= 2))  # 対は float64 の下限で尽き、0 の一つ手前で止まる
+    y = rm.sv_unfactor(fp); assert not np.isnan(y).any() and np.all((y >= -1) & (y < 1))
+    P, dd = rm.sv_factor(np.array([[0.5, 1.0, -1, 0.2]])); assert np.allclose(P, [[0, 2]]) and P[0, 0] > 0 and np.allclose(dd, [[0, 1, 0, 0]])
     P, dd = rm.sv_factor(-np.ones((1, 4))); assert np.allclose(P, [[2, 0]]) and np.all(dd == 0)
     assert np.allclose(fl[0], 81 * L0) and np.allclose(fl[1].sum(-1), 1)                    # log ならそのまま
     y = rm.sv_mul(x0, x0); assert np.allclose(rm.sv_unfactor(rm.sv_mul_f(rm.sv_factor(x0, log=True), rm.sv_factor(x0, log=True))), y)
@@ -728,6 +728,28 @@ def test_signed_review_points():
     l = rm.sv_mul(rm.sv_mul(x, y, table=C), w, table=C); r = rm.sv_mul(x, rm.sv_mul(y, w, table=C), table=C)
     assert np.allclose(rm.sv_value(l), rm.sv_value(r)) and not np.allclose(l, r)               # 写せば結合・箱の中は結合しない
     assert rm.table_laws(rm.table_signed(E))['結合']                                           # 一つの行き先だけの表なら保たれる
+
+
+
+def test_open_end():
+    """終わり 1 には丸めでも届かない（[−1, 1) の「)」）: どの演算・座標・行も 1 の一つ手前で止まる・⊞ は 1 の近くで桁落ちしない。"""
+    for dt in (np.float32, np.float64):
+        top = np.nextafter(dt(1), dt(0)); near = np.array([top, dt(1 - 1e-6)], dtype=dt); big = np.array([1e30, np.inf], dtype=dt)
+        outs = [rm.t_of_n(big), rm.oplus(near, near), rm.boxplus(near, near), rm.tpow(near, 7), rm.scale(near, 1e30), rm.shift(near, 1e30),
+                rm.parallel(near, near), rm.ominus(near, -near), rm.t_of_pair(rm.pair_of_n(big)), rm.Tanh().forward(np.array([1e5], dtype=dt)),
+                rm.Probability().t(np.array([1.0], dtype=dt)), rm.sv_mul(np.tile(near[:1], (1, 8)), np.tile(near[:1], (1, 8)))]
+        for o in outs:
+            assert np.all(o < 1) and np.all(o >= -1), o
+        assert np.all(rm.boxplus(near, near) >= near)                                         # 足すと大きくなる（前は 4 に飛んでいた）
+        assert np.all(rm.pair_of_n(big)[..., 0] > 0)
+    for ch, hi in ((rm.HalfAngle(), np.pi), (rm.NapierG(), 1.0), (rm.Napier(), np.e), (rm.ProbabilityChart(), 1.0), (rm.Arctan(), np.pi / 2)):
+        assert ch.forward(np.array([1e6]))[0] < hi
+    try:
+        import torch
+    except ImportError:
+        return
+    xt = torch.tensor([1 - 1e-17, 0.5], dtype=torch.float64, requires_grad=True); y = rm.oplus(xt, xt)
+    y.sum().backward(); assert (y < 1).all() and torch.isfinite(xt.grad).all()
 
 
 if __name__ == '__main__':

@@ -18,6 +18,7 @@ import numpy as np
 from ._backend import _xp, _clip, _where, _np, _like
 from .charts import Tanh, LOG2
 from .ops import t_of_n
+from ._backend import _below
 
 _T = Tanh()
 
@@ -85,7 +86,7 @@ class NonNegative(RangeMap):
 
 class Probability(RangeMap):
     """[0, 1] の量（確率・真偽の確からしさ）。n = p / (1 − p)（オッズ）。偽 = 始まり（t = −1）, どちらとも言えない = 基準（t = 0）, 真 = 終わり（t → 1）。"""
-    def t(self, p): return 2 * p - 1                                      # t = 2p − 1（閉じた式）
+    def t(self, p): return _below(2 * p - 1)                              # t = 2p − 1（閉じた式; p = 1 も 1 の一つ手前）
     def logn(self, p):
         xp = _xp(p); q = _clip(xp, p, 1e-300, 1 - 1e-16); return xp.log(q) - xp.log1p(-q)
     def x_of_logn(self, ln):

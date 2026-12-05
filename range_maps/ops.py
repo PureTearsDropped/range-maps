@@ -21,24 +21,25 @@
   どれも [−1, 1) の中で閉じた有理式（逆数を除く）で、クリップも正規化もいらない。numpy と torch のどちらでも動く。
   t を逆に n に戻すのは n = (1 + t)/(1 − t)（t = 1 は ∞ で、a/0 = 0 の規約で 0 と読まない — 届かない点なので呼ばない）。
 
-  有限精度: t は 1 と −1 の近くで浮動小数点の間隔が一定なので、float32 では n ≳ 10⁷（float64 では ≳ 10¹⁵）で 1 に丸まる。
+  有限精度: t は 1 と −1 の近くで浮動小数点の間隔が一定なので、float32 では n ≳ 10⁷（float64 では ≳ 10¹⁵）で 1 の一つ手前に止まる
+  （どの演算も丸めで終わり 1 には届かせない: 結果を「1 より小さい最大の数」で止め、対の a = 1 − t は最小の正規数で止める）。
   補助座標の対 P = (a, b) = (1 − t, 1 + t) = (2/(n + 1), 2n/(n + 1))（a + b = 2, n = b/a）で持つと、大きな n は小さな a、小さな n は
   小さな b として相対精度のまま持てる（float32 で 10^±38 まで, その先は非正規数で精度が落ち 10^±45 で a = 0 か b = 0 = 端そのもの）。
   対の演算は正の数の掛け算と足し算だけで、引き算（桁落ち）がない:
       pmul   (2a₁a₂, 2b₁b₂)/(a₁a₂ + b₁b₂)                         n₁·n₂
       padd   (2a₁a₂, 2(a₁b₂ + a₂b₁))/(a₁a₂ + a₁b₂ + a₂b₁)            n₁ + n₂
       ppow   (2aᵏ, 2bᵏ)/(aᵏ + bᵏ)                                  n^k（k は正の整数）
-      precip (b, a)                                                1/n（0 と ∞ も入れ替わるだけで表せる）
-  残る誤差は演算ごとの相対誤差 ε（積み重なる）と、表せる範囲の外での端へのつぶれ。a = 0 と b = 0 を掛ける（∞ × 0）は近づき方の情報が
+      precip (b, a)                                                1/n（0 の逆数は 0 のまま; 終わりは a の最小の正の数 = 一つ手前で表す）
+  残る誤差は演算ごとの相対誤差 ε（積み重なる）と、表せる範囲の外での端の一つ手前へのつぶれ。a = 0 と b = 0 を掛ける（∞ × 0）は近づき方の情報が
   丸めで消えた後の形なので値が決まらない — 0（始まり）と約束する（測度論の 0·∞ = 0、a/0 = 0 と同じ流儀: 届く点が届かない点を吸い込む）。
   遠さを残したいなら range_maps.proj の指数つき（∞ も 0 もちょうどには落ちないので、積が計算で出る）。
 """
-from ._backend import _xp
+from ._backend import _xp, _below, _floor_tiny
 
 
 def t_of_n(n):
     """n ∈ [0, ∞) → t = (n − 1)/(n + 1) ∈ [−1, 1)。"""
-    return (n - 1) / (n + 1)
+    return _below(1 - 2 / (n + 1))                                                 # = (n − 1)/(n + 1); n = ∞ でも NaN にせず終わりの一つ手前へ
 
 
 def n_of_t(t):
@@ -49,12 +50,17 @@ def n_of_t(t):
 def oplus(t1, t2):
     """n₁·n₂ の t（掛け算 = 関係を繋ぐ）。0 × ∞（−1 と 1, 丸めで端に落ちた後だけ起きる）は 0（始まり, −1）と約束する。"""
     xp = _xp(t1 * t2); den = 1 + t1 * t2; bad = den == 0
-    return xp.where(bad, -xp.ones_like(den), (t1 + t2) / xp.where(bad, xp.ones_like(den), den))
+    return _below(xp.where(bad, -xp.ones_like(den), (t1 + t2) / xp.where(bad, xp.ones_like(den), den)))
 
 
 def boxplus(t1, t2):
-    """n₁ + n₂ の t（足し算）。"""
-    return (1 + t1 + t2 - 3 * t1 * t2) / (3 - t1 - t2 - t1 * t2)
+    """n₁ + n₂ の t（足し算）。両方が正（1 の近くで分子・分母が両方 0 に近づき桁落ちする所）は a = 1 − t, b = 1 + t で
+    t = (b₁a₂ + b₂a₁ − a₁a₂)/(b₁a₂ + b₂a₁ + a₁a₂)、それ以外は t の式のまま（−1 ⊞ t = t がちょうど成り立つ）。"""
+    xp = _xp(t1 * t2)
+    a1, b1, a2, b2 = 1 - t1, 1 + t1, 1 - t2, 1 + t2
+    s, q = b1 * a2 + b2 * a1, a1 * a2
+    near = (t1 > 0) & (t2 > 0)
+    return _below(xp.where(near, (s - q) / (s + q), (1 + t1 + t2 - 3 * t1 * t2) / (3 - t1 - t2 - t1 * t2)))
 
 
 def tpow(t, k):
@@ -62,7 +68,7 @@ def tpow(t, k):
     if int(k) != k or k < 1:
         raise ValueError('k は正の整数（それ以外の n^k は n = 0 で滑らかでない）')
     a, b = (1 + t) ** int(k), (1 - t) ** int(k)
-    return (a - b) / (a + b)
+    return _below((a - b) / (a + b))
 
 
 def recip(t):
@@ -73,7 +79,7 @@ def recip(t):
 def ominus(t1, t2):
     """n₁/n₂ の t = (t₁ − t₂)/(1 − t₁t₂)。0 で割る（t₂ = −1）は擬似逆の約束で 0（−1）。"""
     xp = _xp(t1 * t2); bad = t2 == -1; den = 1 - t1 * t2
-    return xp.where(bad, -xp.ones_like(den), (t1 - t2) / xp.where(bad | (den == 0), xp.ones_like(den), den))
+    return _below(xp.where(bad, -xp.ones_like(den), (t1 - t2) / xp.where(bad | (den == 0), xp.ones_like(den), den)))
 
 
 def parallel(t1, t2):
@@ -82,7 +88,7 @@ def parallel(t1, t2):
     recip(t₁ ⊞ t₂) = parallel(recip t₁, recip t₂)。−1 が入るとこの対応だけ崩れる（−1 の逆数は −1 なので）。"""
     xp = _xp(t1 * t2); u, v = 1 + t1, 1 + t2                                          # 1 + t = 2uv/(u(2 − v) + 2v) ≥ 0 なので −1 を下に割らない
     den = u * (2 - v) + 2 * v; bad = den == 0                                          # den = 0 は両方 −1 のときだけ
-    return xp.where(bad, -xp.ones_like(den), 2 * u * v / xp.where(bad, xp.ones_like(den), den) - 1)
+    return _below(xp.where(bad, -xp.ones_like(den), 2 * u * v / xp.where(bad, xp.ones_like(den), den) - 1))
 
 
 def scale(t, c):
@@ -103,17 +109,17 @@ def _pair(xp, a, b):
 def pair_of_n(n):
     """n → (2/(n + 1), 2n/(n + 1))。n ≥ 1 では b = 2/(1 + 1/n) として ∞ も (0, 2) に。"""
     xp = _xp(n); big = n >= 1; ns = xp.where(big, n, xp.ones_like(n)); nl = xp.where(big, xp.zeros_like(n), n)
-    a = 2 / (n + 1)
+    a = _floor_tiny(2 / (n + 1))                                              # ∞ でも a を 0 にしない（終わりの一つ手前）
     b = xp.where(big, 2 / (1 + 1 / ns), 2 * nl / (nl + 1))                 # 使わない側に ∞ を入れない
     return _pair(xp, a, b)
 
 
 def pair_of_t(t):
-    xp = _xp(t); return _pair(xp, 1 - t, 1 + t)
+    xp = _xp(t); return _pair(xp, _floor_tiny(1 - t), 1 + t)
 
 
 def t_of_pair(P):
-    return (P[..., 1] - P[..., 0]) / (P[..., 0] + P[..., 1])
+    return _below((P[..., 1] - P[..., 0]) / (P[..., 0] + P[..., 1]))
 
 
 def logn_of_pair(P):
@@ -124,7 +130,7 @@ def logn_of_pair(P):
 def _ratio(xp, a, b):
     """(a, b) を a + b = 2 に。両方 0（∞ × 0 など）は 0 = (2, 0) と約束する。"""
     s = a + b; bad = s == 0; ss = xp.where(bad, xp.ones_like(s), s)
-    return _pair(xp, xp.where(bad, 2 * xp.ones_like(a), 2 * a / ss), xp.where(bad, xp.zeros_like(b), 2 * b / ss))
+    return _pair(xp, xp.where(bad, 2 * xp.ones_like(a), _floor_tiny(2 * a / ss)), xp.where(bad, xp.zeros_like(b), 2 * b / ss))
 
 
 def pmul(P1, P2):

@@ -19,7 +19,7 @@
   Tanh の上の n の足し算 ⊞ やべきは range_maps.ops。numpy と torch のどちらでも動く。
 """
 import math
-from ._backend import _xp, _clip, _where
+from ._backend import _xp, _clip, _where, _below
 
 LOG2 = math.log(2.0)
 
@@ -44,7 +44,7 @@ class Chart:
 
 class Tanh(Chart):
     name, ends, self_value, closed = 'Tanh [−1, 1)', (-1.0, 1.0), 0.0, True
-    def forward(self, x): return _xp(x).tanh(x / 2)
+    def forward(self, x): return _below(_xp(x).tanh(x / 2), 1.0)
     def inverse(self, y):
         xp = _xp(y); return 2 * xp.arctanh(_clip(xp, y, -1 + 1e-16, 1 - 1e-16))
     def compose(self, a, b): return (a + b) / (1 + a * b)
@@ -52,7 +52,7 @@ class Tanh(Chart):
 
 class Probability(Chart):
     name, ends, self_value, closed = 'Probability [0, 1)', (0.0, 1.0), 0.5, True
-    def forward(self, x): return 1.0 / (1.0 + _xp(x).exp(-x))
+    def forward(self, x): return _below(1.0 / (1.0 + _xp(x).exp(-x)), 1.0)
     def inverse(self, y):
         xp = _xp(y); q = _clip(xp, y, 1e-300, 1 - 1e-16); return xp.log(q) - xp.log1p(-q)
     def compose(self, p, q): return p * q / (p * q + (1 - p) * (1 - q))
@@ -60,7 +60,7 @@ class Probability(Chart):
 
 class HalfAngle(Chart):
     name, ends, self_value, closed = 'HalfAngle [0, π)', (0.0, math.pi), math.pi / 2, True
-    def forward(self, x): return 2 * _xp(x).arctan(_xp(x).exp(x))
+    def forward(self, x): return _below(math.pi / 2 + 2 * _xp(x).arctan(_xp(x).tanh(x / 2)), math.pi)   # = 2·arctan(eˣ), exp をあふれさせない
     def inverse(self, y):
         xp = _xp(y); return xp.log(xp.tan(_clip(xp, y, 1e-300, math.pi - 1e-15) / 2))
     def compose(self, a, b):
@@ -91,7 +91,7 @@ class Cayley(Chart):
 
 class Arctan(Chart):
     name, ends, self_value = 'Arctan (−π/2, π/2)', (-math.pi / 2, math.pi / 2), 0.0
-    def forward(self, x): return _xp(x).arctan(x / LOG2)
+    def forward(self, x): return _below(_xp(x).arctan(x / LOG2), math.pi / 2)
     def inverse(self, y): return _xp(y).tan(y) * LOG2
 
 
@@ -126,13 +126,13 @@ def logn_of_g(g, iters=80):
 
 class Napier(Chart):
     name, ends, self_value = 'Napier (1, e)', (1.0, math.e), 2.0
-    def forward(self, x): return _xp(x).exp(g_of_logn(x))
+    def forward(self, x): return _below(_xp(x).exp(g_of_logn(x)), math.e)
     def inverse(self, y): return logn_of_g(_xp(y).log(y))
 
 
 class NapierG(Chart):
     name, ends, self_value = 'NapierG (0, 1)', (0.0, 1.0), LOG2
-    def forward(self, x): return g_of_logn(x)
+    def forward(self, x): return _below(g_of_logn(x), 1.0)
     def inverse(self, y): return logn_of_g(y)
 
 
