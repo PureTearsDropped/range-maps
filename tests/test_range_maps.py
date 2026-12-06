@@ -1311,6 +1311,38 @@ def test_triproj_range_tables():
                 assert int(Z[2][k]) == r and abs(float(Z[0][k])) <= float(Z[1][k]) / 2, (dt, fn.__name__, k)
 
 
+def test_edges_of_type_range_review2():
+    """外部の独立測定（2 回目, d3c7962）の指摘と、その後に警告から見つけたもの:
+    ① qd_of_xy に最小の非正規数を渡すと NaN（正規化の倍率 2^(−e) そのものがあふれていた）→ 45 度。最大の値も。
+    ② triproj の領域判定の正確な符号: 型の上限の近くで係数つきの項があふれて NaN になりうる → 正確な分数と照合。"""
+    import importlib, warnings
+    from fractions import Fraction as Fr
+    T = importlib.import_module('range_maps.triproj')
+    for dt in (np.float16, np.float32, np.float64):
+        for v in (np.nextafter(dt(0), dt(1)), np.finfo(dt).tiny, np.finfo(dt).max):
+            a = np.array([v, v], dtype=dt); b = np.array([v, -v], dtype=dt)
+            with warnings.catch_warnings():
+                warnings.simplefilter('error')
+                Q = rm.qd_of_xy(a, b); x, y = rm.qd_xy(Q)
+            h = float(np.sqrt(0.5)); e = 4 * float(np.finfo(dt).eps)
+            assert np.all(np.isfinite(np.asarray(x, float))) and abs(float(x[0]) - h) <= e and abs(float(y[0]) - h) <= e and abs(float(y[1]) + h) <= e, (dt, v, x, y)
+    R = np.random.default_rng(11)
+    for dt in (np.float16, np.float32, np.float64):
+        n = 400; big = float(np.finfo(dt).max) / 4
+        u1 = (R.uniform(-0.5, 0.5, n) * big).astype(dt); v1 = np.full(n, big, dt)
+        u2 = (R.uniform(-0.5, 0.5, n) * big).astype(dt); v2 = np.full(n, big, dt)
+        r1 = R.integers(-1, 2, n).astype(dt); r2 = R.integers(-1, 2, n).astype(dt)
+        for op in ('mul', 'add'):
+            for which in (0, 1):
+                with np.errstate(all='ignore'):
+                    sg = T._exact_sign((u1, v1, r1), (u2, v2, r2), op, which)
+                for i in range(n):
+                    c = T._DEC[op][int(r1[i]), int(r2[i])][which]
+                    x1, y1, x2, y2 = Fr(float(v1[i])), Fr(float(u1[i])), Fr(float(v2[i])), Fr(float(u2[i]))
+                    d = c[0] * x1 * x2 + c[1] * x1 * y2 + c[2] * y1 * x2 + c[3] * y1 * y2
+                    assert float(sg[i]) == (d > 0) - (d < 0), (dt, op, which, i)
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

@@ -141,3 +141,12 @@ def _dot2(a, b, c, d):
     """a·b + c·d を、積を誤差なしに分けてから補正つきで足す。"""
     p, ep = _two_prod(a, b); q, eq = _two_prod(c, d)
     return _sum_c([p, q, ep, eq])
+
+
+def _ldexp(x, e):
+    """x · 2^e を、倍率 2^e を一度に数として作らずに（作ると e が大きいとき倍率そのものがあふれる: 外部の独立測定の指摘）。
+    numpy は ldexp が指数を直接ずらす。torch の ldexp は中で 2^e を作るので、半分ずつ 2 回に分ける（|e| が 2,000 程度まで）。"""
+    xp = _xp(x)
+    if xp.__name__ == 'torch':
+        e1 = e // 2; return xp.ldexp(xp.ldexp(x, e1), e - e1)
+    return np.ldexp(x, e)

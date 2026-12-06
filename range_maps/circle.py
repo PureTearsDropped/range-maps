@@ -33,10 +33,8 @@ def _renorm(xp, c, s):
     """対を 2 のべきで割り直す（丸めなし）: 大きいほうを [½, 1) に。"""
     m = xp.maximum(c, s)
     e = xp.frexp(m)[1] if xp.__name__ == 'torch' else np.frexp(m)[1]
-    one = xp.ones_like(c)
-    k = xp.ldexp(one, -e) if xp.__name__ == 'torch' else np.ldexp(one, -e)
-    k = xp.where(m > 0, k, one)
-    return c * k, s * k
+    e = xp.where(m > 0, e, xp.zeros_like(e))
+    return _B._ldexp(c, -e), _B._ldexp(s, -e)                                          # 指数を直接ずらす（倍率 2^(−e) を作ると最小の非正規数で 2^1074 があふれて NaN になった）
 
 
 def qd_of_xy(x, y):

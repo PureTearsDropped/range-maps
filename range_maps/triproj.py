@@ -33,8 +33,9 @@ def _tiny(xp, like):
 
 def _pow2(xp, x, e):
     """x · 2^(−e)（e は整数; 丸めなし）。"""
-    if xp.__name__ == 'torch':
-        return x * _const(xp.ldexp(xp.ones_like(x), -e))
+    if xp.__name__ == 'torch':                                                         # 倍率を半分ずつ 2 回（一度に作ると |e| が大きいときあふれる）
+        e1 = e // 2
+        return x * _const(xp.ldexp(xp.ones_like(x), -e1)) * _const(xp.ldexp(xp.ones_like(x), -(e - e1)))
     return np.ldexp(x, -e)
 
 
@@ -218,34 +219,58 @@ def _dec_digits(op, which, r1, r2):
 
 
 def _exact_sign(X, Y, op, which):
-    """判定式の符号をちょうど（−1, 0, 1）: 4 つの積を誤差なしに分け（Dekker）、係数は 2 のべきのずらしで、
-    16 項を誤差なしに足し重ねる（Shewchuk の grow-expansion: 成分は重ならず大きさの順; 和の符号は最上位の 0 でない成分の符号）。"""
+    """判定式の符号をちょうど（−1, 0, 1）。判定式は 4 つの積 v₁v₂・v₁u₂・u₁v₂・u₁u₂ の整数係数の和。
+    速い道: 積を誤差なしに分け（Dekker）、係数は 2 のべきのずらしで、16 項を誤差なしに足し重ねる（Shewchuk の grow-expansion）。
+    ただし項が型の上限を超えると ∞ − ∞ = NaN で符号を誤り（float16 の長い積の鎖で起きた; 外部の独立測定の後に警告から見つけた）、
+    積が非正規数の近くだと Dekker の誤差の項が丸まって「ちょうど」でなくなる。その要素だけ正確な分数で足し直す。"""
     (u1, v1, r1), (u2, v2, r2) = X, Y; xp = _xp(u1)
-    terms = []
-    for (x, y), per in zip(((v1, v2), (v1, u2), (u1, v2), (u1, u2)), _dec_digits(op, which, r1, r2)):
-        p, e = _B._two_prod(x, y)
-        for sg, ex in per:
-            for h in (p, e):
-                terms.append(_pow2(xp, h, -ex) * sg)
-    comp = []
-    for q in terms:
-        new = []
+    terms = []; small = None
+    fi = (xp.finfo if xp.__name__ == 'torch' else np.finfo)(u1.dtype); lim = float(fi.tiny) * 2.0 ** (fi.nmant + 3 if hasattr(fi, 'nmant') else int(-np.log2(float(fi.eps))) + 3)
+    with np.errstate(all='ignore'):
+        for (x, y), per in zip(((v1, v2), (v1, u2), (u1, v2), (u1, u2)), _dec_digits(op, which, r1, r2)):
+            p, e = _B._two_prod(x, y)
+            lowp = (xp.abs(p) < lim) & (p != 0)
+            small = lowp if small is None else (small | lowp)
+            for sg, ex in per:
+                for h in (p, e):
+                    terms.append(_pow2(xp, h, -ex) * sg)
+        bad = small
+        for q in terms:
+            bad = bad | ~xp.isfinite(q)
+        comp = []
+        for q in terms:
+            new = []
+            for c in comp:
+                q, h = _B._two_sum(q, c); new.append(h)
+            comp = new + [q]
+        sgn = 0 * terms[0]
         for c in comp:
-            q, h = _B._two_sum(q, c); new.append(h)
-        comp = new + [q]
-    sgn = 0 * terms[0]
-    for c in comp:
-        sgn = _f(xp, c != 0, xp.sign(c), sgn)
-    return sgn
+            bad = bad | ~xp.isfinite(c)
+            sgn = _f(xp, c != 0, xp.sign(c), sgn)
+    if not bool(bad.any()):
+        return sgn
+    from fractions import Fraction as _Fr
+    tonp = (lambda a: a.detach().cpu().numpy()) if xp.__name__ == 'torch' else np.asarray
+    U1, V1, R1, U2, V2, R2, BAD = (tonp(a).reshape(-1) for a in (u1, v1, r1, u2, v2, r2, bad))
+    fix = np.zeros(len(U1))
+    for i in np.nonzero(BAD)[0]:
+        c = _DEC[op][int(R1[i]), int(R2[i])][which]
+        x1, y1, x2, y2 = _Fr(float(V1[i])), _Fr(float(U1[i])), _Fr(float(V2[i])), _Fr(float(U2[i]))
+        d = c[0] * x1 * x2 + c[1] * x1 * y2 + c[2] * y1 * x2 + c[3] * y1 * y2
+        fix[i] = (d > 0) - (d < 0)
+    fix = fix.reshape(tuple(u1.shape))
+    fix = xp.as_tensor(fix, dtype=u1.dtype, device=u1.device) if xp.__name__ == 'torch' else fix.astype(np.asarray(u1).dtype)
+    return _f(xp, bad, fix, sgn)
 
 
 def _regions(X, Y, A, B, op):
     """出力の領域 (hi = 終わり, lo = 始まり, 境目のそばがあったか)。丸めた A・B の差が丸めの上限（対・積・和・3 倍の丸めで 5u 以内; 余裕をみて 8 eps）
     より大きければ比較が正しい。境目のそばの要素だけ、表の候補（候補が一つならそれ）と正確な符号で決める。"""
-    xp = _xp(A); hi, lo = B >= 3 * A, A >= 3 * B
+    xp = _xp(A); As, Bs = A * 0.25, B * 0.25                                          # ¼ 倍して比べる（2 のべきなので丸めない; 3A が型の上限を超えないように）
+    hi, lo = Bs >= 3 * As, As >= 3 * Bs
     tol = 8 * float(_eps(A)); tiny = 8 * _B._finfo(A)[2]
-    amb_hi = xp.abs(B - 3 * A) <= tol * (B + 3 * A) + tiny
-    amb_lo = xp.abs(A - 3 * B) <= tol * (A + 3 * B) + tiny
+    amb_hi = xp.abs(Bs - 3 * As) <= tol * (Bs + 3 * As) + tiny
+    amb_lo = xp.abs(As - 3 * Bs) <= tol * (As + 3 * Bs) + tiny
     amb = amb_hi | amb_lo
     if not bool(amb.any()):
         return hi, lo, False

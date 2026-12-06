@@ -87,8 +87,11 @@ def tri_of_n(n):
 
 
 def n_of_tri(T):
-    """(s, r) → n（有界でない; 終わりの領域では大きな数）。"""
+    """(s, r) → n（有界でない; 終わりの領域では大きな数。float の範囲を超える n は ∞ として読み出す）。"""
     s, r = T; xp = _xp(s); P = pair_of_tri(T)
+    if xp is np:
+        with np.errstate(over='ignore', divide='ignore'):
+            return P[..., 1] / P[..., 0]
     return P[..., 1] / P[..., 0]
 
 
@@ -236,9 +239,7 @@ def _bil_terms(xp, p, q, x1, x2, x1x2, k1, k2):
 
 
 def _ldexp(xp, v, k):
-    if xp.__name__ == 'torch':
-        return v * xp.ldexp(xp.ones_like(v), k)
-    return np.ldexp(v, k)
+    return _B._ldexp(v, k)
 
 
 def _frexp_e(xp, v):
