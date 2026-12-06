@@ -11,7 +11,7 @@
         tri      3 領域の形（三つの点のうち最も近い点からの距離 ＋ 領域の印; 始まり・基準・終わりの近くすべてで相対精度）
         triproj  射影化した 3 領域の形 t = r + u/v（3 領域の精度のまま演算に割り算を使わない）
         real     実数 = 符号 + |x| の射影の 3 領域の形（和・差は打ち消しを誤差なしに; 0・±1・±∞ のそばで相対精度）
-        typed    型つきの値（Size・Real・Circle・Sign・Closed）: 型の組が定義されていない演算は型の誤り、型を変えるのは関数で明示（log・exp・to_circle・cos・sin…）
+        typed    型つきの値（Size・Real・Circle・Sign）: 型の組が定義されていない演算は型の誤り、型を変えるのは関数で明示（log・exp・to_circle…）、float は表示用の出口だけ
         special  特殊関数を値域の領域ごとの式で（erf・log Γ・Γ・1/Γ; 出力は 3 領域の形）
         circle   円の上の向き = 象限の番号と象限の中の 0 以上の対（回転は繰り上がりつきの 4 つの積; 複素数の exp・log を大きさと向きに分けて）
         polar / quad   複素数・分解型・二次代数の極形式の行
@@ -31,7 +31,7 @@ from .tri import (tri_diff, tri_scale, tri_of_t, t_of_tri, tri_of_n, n_of_tri, t
                   tri_mul, tri_div, tri_add, tri_parallel, tri_pow, tri_recip)
 from .triproj import tp_of_tri, tri_of_tp, t_of_tp, tp_of_t, tp_of_n, tp_mul, tp_add, tp_recip, tp_div, tp_parallel, tp_pow, tp_diff
 from .real import re_of, re_value, re_neg, re_abs, re_recip, re_mul, re_div, re_add, re_sub, re_compare
-from .typed import Size, Real, Circle, Sign, Closed
+from .typed import Size, Real, Circle, Sign, to_float, to_float_xy
 from .special import lgamma, tri_gamma, tri_rgamma, sv_lgamma, tri_erf
 from .circle import qd_of_xy, qd_of_angle, qd_angle, qd_xy, qd_t, qd_mul, qd_inv, qd_cexp, qd_clog
 from .calculus import log_deriv_t, product_integral_t, log_deriv, ordered_exp

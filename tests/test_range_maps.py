@@ -855,7 +855,7 @@ def test_real_type():
 
 
 def test_typed_values():
-    """型つきの値: 定義された型の組だけ通し、ほかは型の誤り; 型を変えるのは関数（log・exp・to_circle・cos・sin…）; cos・sin は閉区間の型で端までの距離も。"""
+    """型つきの値: 定義された型の組だけ通し、ほかは型の誤り; 型を変えるのは関数（log・exp・to_circle…）; float は表示用の出口だけ（円は cos と sin を 2 つ一緒に）。"""
     import math
     from range_maps import typed as T
     a, b = T.Size.of(np.array([2.0, 0.0, 1e300])), T.Size.of(np.array([3.0, 5.0, 1e-300]))
@@ -868,13 +868,14 @@ def test_typed_values():
     assert T.log(T.Size.of(np.array([0.0]))).value()[0] == 0                                       # log 0 = 0（予約語）
     assert np.allclose(T.power(T.Size.of(np.array([4.0, 0.0, 9e10])), T.Sign.of(np.float64(0.5))).value(), [2, 0, 3e5])
     ang = np.array([0.3, math.pi / 2, 1e22, 1e-20, math.pi, -1.0]); c = T.to_circle(T.Real.of(ang))
-    assert np.allclose(T.cos(c).value(), np.cos(ang), atol=1e-15) and np.allclose(T.sin(c).value(), np.sin(ang), atol=1e-15)
-    s, r = T.cos(c).T; assert r[3] == 1 and abs(s[3] + 5e-41) < 1e-55                             # cos(10⁻²⁰): float では 1, 閉区間の型では 1 までの距離 5·10⁻⁴¹
+    X, Y = T.to_float_xy(c); assert np.allclose(X, np.cos(ang), atol=1e-15) and np.allclose(Y, np.sin(ang), atol=1e-15)   # cos と sin は 2 つ一緒にだけ
+    assert not hasattr(T, 'cos') and not hasattr(T, 'sin')                                       # 単独では出さない
+    assert np.allclose(T.to_float(T.Size.of(np.array([2.5]))), [2.5]) and np.allclose(T.to_float(T.Real.of(np.array([-3.0]))), [-3.0])
     rot = c * c; assert np.allclose(np.cos(rot.value()), np.cos(2 * ang), atol=1e-12)
     th = T.arg(c).value(); assert np.allclose(np.cos(th), np.cos(ang), atol=1e-12) and np.allclose(np.sin(th), np.sin(ang), atol=1e-12)  # 10²² は float の % では縮まらない
     assert np.allclose((T.Sign.of(np.array([0.5, -1.0])) * T.Sign.of(np.array([-0.5, -1.0]))).value(), [-0.25, 1.0])
     sg = T.Sign.of(np.array([0.5]))
-    for bad in (lambda: c + x, lambda: c * x, lambda: T.cos(x), lambda: T.log(x), lambda: a * c, lambda: sg + sg, lambda: x * c,
+    for bad in (lambda: c + x, lambda: c * x, lambda: T.to_float_xy(x), lambda: T.log(x), lambda: a * c, lambda: sg + sg, lambda: x * c,
                 lambda: T.exp(a), lambda: T.to_circle(a), lambda: T.power(x, sg), lambda: T.Sign.of(np.array([0.0]))):
         try:
             bad()

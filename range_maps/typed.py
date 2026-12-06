@@ -6,14 +6,16 @@
       Real      (−∞, ∞)（0 に届く, ±∞ は開）          符号 + 入れ替えの印 + 0 以上の対 (s, k, p, q)（real）
       Circle    円（輪; 開いた点なし, 基準方向 1, i, −1, −i）  象限の番号と対 (q, (c, s))（circle）
       Sign      [−1, 0) ∪ (0, 1]（±1 に届き 0 は開）   λ（指数・重み）
-      Closed    [−1, 1]（両端に届く, 基準 0）           3 領域の形 (s, r)（tri; ±1 のそばは端までの距離を相対精度で）
 
   演算（+ − × ÷）は型の組が定義されているときだけ: Size と Size（積・比・和・並列は Size のメソッド）、Real と Real、Circle × Circle（回転）・Circle ÷ Circle、
   Sign × Sign。黙って変換するのは、ちょうど埋め込める Size → Real だけ（Size と Real を混ぜると Real）。それ以外の組（Circle + Real・Circle × Real など）は TypeError。
   型を変える演算は関数で明示する:
       log(Size) → Real          exp(Real) → Size（0 には届かない）     real_abs(Real) → Size        size_to_real(Size) → Real
       to_circle(Real ラジアン) → Circle（π/2 を法に縮める: Cody–Waite / Payne–Hanek）     arg(Circle) → Real
-      cos(Circle)・sin(Circle) → Closed                 power(Size, Sign) → Size（n^λ）
+      power(Size, Sign) → Size（n^λ）
+  cos・sin は単独では出さない: 一つの向きの 2 つの座標なので、片方だけだと θ と −θ の区別が消え、±1 のそばでは角度のずれが値に埋もれる
+  （1 − cos の打ち消し・丸めた cos からの acos）。向きは円のまま回転で計算し、見るときだけ表示用の to_float_xy で 2 つ一緒に出す。
+  表示用: to_float（どの型も普通の float へ; 一方通行で、float から計算に戻すときは入口 Size.of・Real.of・to_circle などを通す）・to_float_xy（円を (cos, sin) で）。
   中身の変換は割り算をしない（Size → Real は対 (a, b) を (N, D) = (b, a) に; Real → Size は (N, D) から 3 領域の形を決める）。numpy と torch のどちらでも動く。
   回路なら型の印を数ビット持ち、合わない組は「不明」の語（NaR）を返す形にできる（ライブラリでは TypeError）。
 """
@@ -156,18 +158,6 @@ class Sign(_Typed):
     __rmul__ = __mul__
 
 
-# ---------------------------------------------------------------- 閉区間 [−1, 1]
-class Closed(_Typed):
-    """閉区間 [−1, 1]（両端に届く・基準 0; cos・sin の出力）。中身は 3 領域の形 (s, r)（x = r + s; ±1 のそばは端までの距離 s を相対精度で）。"""
-    kind = 'Closed'
-
-    def __init__(self, T): self.T = T
-
-    def value(self):
-        s, r = self.T; xp = _xp(s)
-        return (r.to(s.dtype) if xp.__name__ == 'torch' else r.astype(s.dtype)) + s
-
-
 # ---------------------------------------------------------------- 型を変える関数
 def size_to_real(x):
     """Size → Real（ちょうど埋め込める）: 対 (a, b)（n = b/a）をそのまま (N, D) = (b, a) に。"""
@@ -220,31 +210,16 @@ def arg(x):
     return Real.of(_ci.qd_angle(x.Q))
 
 
-def _cos_sin(Q, which):
-    """向き → cos または sin を閉区間の 3 領域の形で。対 (c, s) と長さ ρ = √(c² + s²) から: 値 a/ρ（a は対の一方）、
-    |値| ≥ ½ なら端までの距離 1 − a/ρ = b²/(ρ(ρ + a))（b はもう一方; 引き算なしで相対精度）。"""
-    q, P = Q; xp = _xp(P); c, s = P[..., 0], P[..., 1]; rho = xp.sqrt(c * c + s * s)
-    # cos θ: q = 0 → c, 1 → −s, 2 → −c, 3 → s;  sin θ: q = 0 → s, 1 → c, 2 → −s, 3 → −c
-    if which == 'cos':
-        a = xp.where((q == 0) | (q == 2), c, s); sg = xp.where((q == 0) | (q == 3), 1.0, -1.0); b = xp.where((q == 0) | (q == 2), s, c)
-    else:
-        a = xp.where((q == 0) | (q == 2), s, c); sg = xp.where((q == 0) | (q == 1), 1.0, -1.0); b = xp.where((q == 0) | (q == 2), c, s)
-    sg = xp.where(a == 0, xp.ones_like(sg), sg) if xp is np else xp.where(a == 0, xp.ones_like(a), xp.as_tensor(sg, dtype=a.dtype, device=a.device))
-    v = a / rho; dist = b * b / (rho * (rho + a))
-    near = v >= 0.5
-    r = xp.where(near, sg, xp.zeros_like(sg))
-    sv = xp.where(near, -sg * dist, sg * v)
-    ri = r.to(xp.int8) if xp.__name__ == 'torch' else r.astype(np.int8)
-    return Closed((sv, ri))
+# ---------------------------------------------------------------- 表示用（一方通行の出口）
+def to_float(v):
+    """表示用に普通の float へ（一方通行: 計算は型の中で、float から戻すときは Size.of・Real.of・to_circle などの入口を通す）。
+    Size → n、Real → x、Sign → λ、Circle → 角度（ラジアン [0, 2π)）。"""
+    if not isinstance(v, _Typed): raise TypeError('to_float は型つきの値だけ')
+    return v.value()
 
 
-def cos(x):
-    """Circle → Closed（cos θ; ±1 のそばは端までの距離を相対精度で）。ラジアンからは to_circle を通す（型の誤りで止める）。"""
-    if not isinstance(x, Circle): raise TypeError('cos は Circle だけ（ラジアンは to_circle で円にしてから）')
-    return _cos_sin(x.Q, 'cos')
-
-
-def sin(x):
-    """Circle → Closed（sin θ）。"""
-    if not isinstance(x, Circle): raise TypeError('sin は Circle だけ（ラジアンは to_circle で円にしてから）')
-    return _cos_sin(x.Q, 'sin')
+def to_float_xy(v):
+    """Circle を表示用に (cos θ, sin θ) の 2 つ一緒に。cos と sin は一つの向きの 2 つの座標なので、片方だけは出さない
+    （片方だけだと θ と −θ の区別が消え、±1 のそばでは角度のずれが値に埋もれる）。"""
+    if not isinstance(v, Circle): raise TypeError('to_float_xy は Circle だけ')
+    return _ci.qd_xy(v.Q)
