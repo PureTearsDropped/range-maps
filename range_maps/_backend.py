@@ -21,7 +21,12 @@ def _where(xp, c, a, b):
 
 def _clip(xp, x, lo=None, hi=None):
     if xp.__name__ == 'torch':
-        return x.clamp(min=lo, max=hi)
+        # 勾配は境目ちょうどでも流す（torch 2.15 で clamp の勾配が境目で 0 に変わった; 2.13 までは 1。
+        # g_of_logn の x = 0 のように、なめらかな関数を境目で二つの枝に分けている所の勾配が消えていた）
+        y = x.clamp(min=lo, max=hi); inside = xp.ones_like(x, dtype=xp.bool)
+        if lo is not None: inside = inside & (x >= lo)
+        if hi is not None: inside = inside & (x <= hi)
+        return xp.where(inside, x, y)
     return np.clip(x, -np.inf if lo is None else lo, np.inf if hi is None else hi)
 
 
