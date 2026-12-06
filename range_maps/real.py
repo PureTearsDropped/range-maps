@@ -34,7 +34,7 @@ def _exp(xp, x):
 
 def _shift(xp, x, e):
     """x · 2^e を指数を直接ずらして（倍率 2^e を数として作らない: 作ると e が大きいとき倍率そのものがあふれる）。"""
-    return xp.ldexp(x, e) if xp.__name__ == 'torch' else np.ldexp(x, e)
+    return _B._ldexp(x, e)                                                             # torch の ldexp は勾配が 0 になるので _backend の形で
 
 
 def _renorm(xp, p, q):

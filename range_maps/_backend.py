@@ -145,8 +145,10 @@ def _dot2(a, b, c, d):
 
 def _ldexp(x, e):
     """x · 2^e を、倍率 2^e を一度に数として作らずに（作ると e が大きいとき倍率そのものがあふれる: 外部の独立測定の指摘）。
-    numpy は ldexp が指数を直接ずらす。torch の ldexp は中で 2^e を作るので、半分ずつ 2 回に分ける（|e| が 2,000 程度まで）。"""
+    numpy は ldexp が指数を直接ずらす。torch の ldexp は中で 2^e を作るので、半分ずつ 2 回に分ける（|e| が 2,000 程度まで）。
+    torch では x に 2 のべきの定数を掛ける形にする（torch 2.11 の ldexp は x への勾配が 0 になる; 2 のべきを掛けるのは ldexp と同じくちょうど）。"""
     xp = _xp(x)
     if xp.__name__ == 'torch':
-        e1 = e // 2; return xp.ldexp(xp.ldexp(x, e1), e - e1)
+        e1 = e // 2; one = xp.ones_like(x)
+        return x * _const(xp.ldexp(one, e1)) * _const(xp.ldexp(one, e - e1))
     return np.ldexp(x, e)
