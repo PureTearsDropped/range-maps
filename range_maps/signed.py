@@ -134,20 +134,71 @@ def sv_log_tp(P, beta=None, log=False):
     return _log_factored(xp, z, zero, beta, log)
 
 
-def sv_exp(f, pair=False):
-    """sv_log の逆: 符号つきベクトルの分けた形 (S, d)（基底 +e₀, −e₀）の値 z → n = e^z の t（pair=True なら対 (1 − t, 1 + t)）。
+def sv_log_tri(T, beta=None, log=False):
+    """3 領域の形 (s, r)（range_maps.tri）→ sv_log と同じ分けた形。log n = logn_of_tri（真ん中 log1p(s) − log1p(−s)・端 log e − log(2 − e)）で、
+    n ≈ 1 のそばも両端も相対精度。始まり 0 は log 0 = 0（予約語）。"""
+    from .tri import logn_of_tri, _is_zero
+    xp = _xp(T[0]); zero = _is_zero(T)
+    with np.errstate(divide='ignore') if xp is np else _nullctx():
+        z = logn_of_tri(T)
+    return _log_factored(xp, xp.where(zero, xp.zeros_like(z), z), zero, beta, log)
+
+
+def sv_exp(f, pair=False, form=None):
+    """sv_log の逆: 符号つきベクトルの分けた形 (S, d)（基底 +e₀, −e₀）の値 z → n = e^z。form: 't'（既定）・'pair'（対 (1 − t, 1 + t);
+    pair=True と同じ）・'tri'（3 領域の形: n ≈ 1 のそばは tanh(z/2), 端は 2σ(∓z) で、どこでも相対精度）。
     z = N(d₊ − d₋)。対は (2σ(−z), 2σ(z))（σ はロジスティック関数）で、t に丸めると 1 に届くほど大きい z でも端からの距離を保つ。"""
     S, d = f; xp = _xp(d)
     if S.ndim == d.ndim - 1: N = xp.exp(S)
     else: a, b = S[..., 0], S[..., 1]; N = b / a
     z = N * (d[..., 0] - d[..., 1])
-    if pair:
+    form = 'pair' if pair else (form or 't')
+    if form == 'tri':
+        from .tri import tri_of_logn
+        return tri_of_logn(z)
+    if form == 'pair':
         return _cat(xp, [_floor_tiny((2 * _sigmoid(xp, -z))[..., None]), (2 * _sigmoid(xp, z))[..., None]])
     return _below(xp.tanh(z / 2))
 
 
 def _sigmoid(xp, x):
     return xp.exp(-_softplus(xp, -x))
+
+
+def sv_sign_abs(x):
+    """符号つきベクトル（±e₀）→ (符号 −1・0・1, |z| = |n₊ − n₋| の 3 領域の形)。打ち消しは tri_diff（領域ごとの式・誤差なしの積）で相対精度のまま。"""
+    from .tri import tri_of_t, tri_diff
+    return tri_diff(tri_of_t(x[..., 0]), tri_of_t(x[..., 1]))
+
+
+def sv_compare(x, y):
+    """符号つきベクトル（±e₀）の大小 → −1・0・1（z₁ < z₂ ⇔ n₁₊ + n₂₋ < n₂₊ + n₁₋: 和どうしの比較で、引き算は tri_diff の中だけ）。
+    和を 3 領域の形で作る所に丸めが入るので、差が和の 64 eps 以内の要素だけ、t から作った正確な分数で比べ直す（境目のそばの正確な符号）。"""
+    from fractions import Fraction as _Fr
+    from .tri import tri_of_t, tri_add, tri_diff, n_of_tri
+    xp = _xp(x)
+    P = tri_add(tri_of_t(x[..., 0]), tri_of_t(y[..., 1])); Q = tri_add(tri_of_t(y[..., 0]), tri_of_t(x[..., 1]))
+    sg, D = tri_diff(Q, P)                                                            # z₂ − z₁ の符号 = (n₂₊ + n₁₋) − ... の逆; ここでは P − Q を見る
+    sg = -sg
+    with np.errstate(all='ignore') if xp is np else _nullctx():
+        nd, nP, nQ = n_of_tri(D), n_of_tri(P), n_of_tri(Q)
+        band = nd <= 64 * float(np.finfo(np.dtype(str(x.dtype).replace('torch.', ''))).eps) * (nP + nQ)
+    if bool(band.any()):
+        tonp = (lambda a: a.detach().cpu().numpy()) if xp.__name__ == 'torch' else np.asarray
+        idx = np.nonzero(tonp(band).reshape(-1))[0]
+        X, Y = tonp(x).reshape(-1, 2), tonp(y).reshape(-1, 2); out = tonp(sg).reshape(-1).copy()
+        nf = lambda t: (1 + _Fr(float(t))) / (1 - _Fr(float(t)))
+        for k in idx:
+            d = (nf(X[k, 0]) + nf(Y[k, 1])) - (nf(Y[k, 0]) + nf(X[k, 1]))
+            out[k] = (d > 0) - (d < 0)
+        out = out.reshape(tonp(sg).shape)
+        sg = xp.as_tensor(out, device=x.device) if xp.__name__ == 'torch' else out.astype(np.int8)
+    return sg
+
+
+class _nullctx:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
 
 
 def sv_value(x):

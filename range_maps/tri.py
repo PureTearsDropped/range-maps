@@ -188,6 +188,93 @@ def _add_mid(X, Y):
     return _f(xp, mixed, t_mixed, _f(xp, both_mid, num / den, boxplus(t1, t2)))
 
 
+class _NullCtx:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+
+def tri_scale(T, e):
+    """n^e（e は任意の実数）を 3 領域の形で。端は対のべき (a′^e, b′^e)（大きいほうが 1 の対なのであふれず、log を経由しないので大きな n でも
+    相対精度: log n から e^(e·log n) を作ると log n の絶対誤差が |e·log n| 倍に増える）、真ん中は tanh(e·atanh s)。e < 0 は逆数のべき、
+    e = 0 は 1（0⁰ = 1）。始まり 0 は e ≠ 0 で始まりのまま（e < 0 は擬似逆）。n = 0 で滑らかなのは e = 1 だけ。
+    真ん中の出力は tanh(e·log n/2)（log n は logn_of_tri で相対精度; e·log n が小さいので log を経由しても誤差は増えない）。"""
+    s, r = T; xp = _xp(s)
+    if e == 0:
+        return xp.zeros_like(s), (xp.zeros_like(r) if xp.__name__ == 'torch' else np.zeros_like(r))
+    if e < 0:
+        T, e = tri_recip(T), -e
+        s, r = T
+    if e == 1:
+        return T
+    a, b = _scaled(T); A, B = _unit(xp, a ** e, b ** e)
+    z0 = _is_zero(T)
+    with np.errstate(divide='ignore', invalid='ignore') if xp is np else _NullCtx():
+        L = logn_of_tri((_f(xp, z0, xp.ones_like(s) * 0.0, s), _f(xp, z0, xp.zeros_like(r), r)))
+    S, R = _from_AB(xp, A, B, xp.tanh(e * L / 2))                                     # 真ん中の出力はどの入力からでも tanh(e·log n/2)（端の入力でも e < 1 なら真ん中に来る）
+    z = _is_zero(T)
+    return _f(xp, z, xp.zeros_like(S), S), _f(xp, z, -xp.ones_like(R), R)
+
+
+# 対の成分を領域ごとの (1, x) の一次式で: x は真ん中なら s、端なら e = |s|（回路 tri64 の係数の表と同じ考え方）
+#                始まり r = −1      真ん中 r = 0       終わり r = 1
+#   a（1 − t）     2 − e            1 − s              e
+#   b（1 + t）     e                1 + s              2 − e
+def _lin(xp, T):
+    """(s, r) → x と、a・b の係数 (a₀, a₁, b₀, b₁)（a = a₀ + a₁x, b = b₀ + b₁x; 係数は 0・±1・2 なので掛けても丸めない）。"""
+    s, r = T; x = _f(xp, r == 0, s, xp.abs(s)); one = xp.ones_like(s); z = xp.zeros_like(s)
+    a0 = _f(xp, r == -1, 2 * one, _f(xp, r == 0, one, z)); a1 = _f(xp, r == 1, one, -one)
+    b0 = _f(xp, r == -1, z, _f(xp, r == 0, one, 2 * one)); b1 = _f(xp, r == 1, -one, one)
+    return x, a0, a1, b0, b1
+
+
+def _bil_terms(xp, p, q, x1, x2, x1x2, k1, k2):
+    """(p₀ + p₁x₁)(q₀ + q₁x₂)·2^(k₁+k₂) を、丸めのない項の並びで（x は 2^k 倍してあるもの, x₁x₂ はその誤差なしの積の (本体, 誤差)）:
+    p₀q₀·2^(k₁+k₂) + p₀q₁x₂·2^k₁ + p₁q₀x₁·2^k₂ + p₁q₁x₁x₂。どの項にも同じ 2^(k₁+k₂) が掛かるので、比も大小も変わらない。"""
+    (p0, p1), (q0, q1) = p, q; (h, e) = x1x2
+    L = lambda v, k: _ldexp(xp, v, k)
+    return [L(p0 * q0, k1 + k2), L(p0 * q1 * x2, k1), L(p1 * q0 * x1, k2), p1 * q1 * h, p1 * q1 * e]
+
+
+def _ldexp(xp, v, k):
+    if xp.__name__ == 'torch':
+        return v * xp.ldexp(xp.ones_like(v), k)
+    return np.ldexp(v, k)
+
+
+def _frexp_e(xp, v):
+    return xp.frexp(v)[1] if xp.__name__ == 'torch' else np.frexp(v)[1]
+
+
+def tri_diff(X, Y):
+    """n₁ − n₂ → (符号 −1・0・1, |n₁ − n₂| の 3 領域の形)。打ち消しを領域ごとの式で: n₁ − n₂ = D/A, D = b₁a₂ − b₂a₁, A = a₁a₂ を
+    (1, x) の一次式の積として展開し、x₁x₂ を誤差なしに分け（Dekker）、項を補正つきで足す（引き算は式の中だけ）。真ん中どうしで s が小さくても、
+    端どうしでも、領域の境目をまたぐ組でも、差を相対精度で持つ。結果の領域も |D| と 3A を同じ式で比べて決め、真ん中は (|D| − A)/(|D| + A) を同じ項で。"""
+    xp = _xp(X[0]); x1, a10, a11, b10, b11 = _lin(xp, X); x2, a20, a21, b20, b21 = _lin(xp, Y)
+    # 終わりの領域の小さな x（a = e）は 2^k 倍してから: 終わりどうしで A = e₁e₂ がアンダーフローしないように。終わりの領域は a の定数が 0 なので、
+    # 2^(k₁+k₂) が掛かる定数の項は b·b（どちらも 2 − e）の組だけで、それは A にも D にも出ない（D の定数は b₀a₀ = 0）。
+    # 始まりの領域は小さな成分 b = e が D の側に出るだけ（A ≈ 4）なので、倍率は要らない。
+    def kof(x, r):
+        k = -_frexp_e(xp, x); z = xp.zeros_like(k)
+        return _f(xp, (r == 1) & (x > 0), xp.minimum(xp.maximum(k, z), 1000 + z), z)
+    k1, k2 = kof(x1, X[1]), kof(x2, Y[1])
+    x1, x2 = _ldexp(xp, x1, k1), _ldexp(xp, x2, k2)
+    pr = _B._two_prod(x1, x2)
+    Dp = _bil_terms(xp, (b10, b11), (a20, a21), x1, x2, pr, k1, k2); Dm = _bil_terms(xp, (a10, a11), (b20, b21), x1, x2, pr, k1, k2)
+    Dt = Dp + [-u for u in Dm]
+    At = _bil_terms(xp, (a10, a11), (a20, a21), x1, x2, pr, k1, k2)
+    D = _B._sum_c(Dt); A = _B._sum_c(At)
+    sg = xp.sign(D); aD = xp.abs(D)
+    Dabs = [sg * u for u in Dt]
+    hi = _B._sum_c(Dabs + [-3 * u for u in At]) >= 0                                  # |D| ≥ 3A: 終わり
+    lo = _B._sum_c(At + [-3 * u for u in Dabs]) >= 0                                  # A ≥ 3|D|: 始まり
+    tot = aD + A; tot = _f(xp, tot > 0, tot, xp.ones_like(tot))
+    mid = _B._sum_c(Dabs + [-u for u in At]) / tot
+    s = _f(xp, hi, -_floor_tiny(2 * A / tot), _f(xp, lo, 2 * aD / tot, mid))
+    zero = aD == 0; s = _f(xp, zero, xp.zeros_like(s), s); r = _region(xp, hi & ~zero, lo | zero)
+    sgn = sg.to(xp.int8) if xp.__name__ == 'torch' else sg.astype(np.int8)
+    return sgn, (s, r)
+
+
 def _is_zero(T):
     return (T[1] == -1) & (T[0] == 0)
 

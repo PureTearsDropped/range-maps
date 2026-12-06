@@ -340,7 +340,12 @@ with softplus as in `sv_of`, which makes log n infinitely differentiable at n = 
 there) at the price of absolute rather than relative precision right next to n = 1. n = 0 takes
 log 0 = 0, a reserved word (the series Σ(1/k)((n − 1)/n)^k gives 0 term by term under a/0 = 0), so
 `sv_exp` of it returns n = 1. `sv_exp(f, pair=True)` goes back to the pair (2σ(−z), 2σ(z)), which
-keeps the distance to the end even where t would round to 1.
+keeps the distance to the end even where t would round to 1. `sv_exp(f, form='tri')` returns the
+three-region form instead (relative precision next to n = 1 and at both ends; the input's own rounding
+grows by |z|, the condition number of exp), and `sv_log_tri` starts from it. `sv_sign_abs` gives the sign
+and |n₊ − n₋| in the three-region form, and `sv_compare` orders two signed vectors by comparing sums
+(n₁₊ + n₂₋ against n₂₊ + n₁₋), with no subtraction outside `tri_diff`; where the difference is within
+64 eps of the sum it is decided again with exact fractions.
 
 Boundedness. `sv_mul`, `sv_factor`, `sv_mul_f` (with the pair) and `sv_unfactor` never form n: every
 value stays in [−1, 1] (the pair in [0, 2]); the unreached end 1 is reached only by rounding and nothing
@@ -384,6 +389,16 @@ so only products and sums of non-negative numbers appear; the result's region is
 and a result in the middle is taken from the t formulas or, for opposite ends, from (B − A)/(A + B).
 Conversions: `tri_of_t`, `t_of_tri`, `tri_of_n`, `n_of_tri`, `tri_of_logn`, `logn_of_tri`,
 `tri_of_pair`, `pair_of_tri`, and `row.tri(x)` for every row.
+
+`tri_diff(X, Y)` gives the sign of n₁ − n₂ and |n₁ − n₂| in the three-region form. Each component of
+the pair is a linear form in (1, x) per region — start (2 − e, e), middle (1 − s, 1 + s), end (e, 2 − e) —
+so D = b₁a₂ − b₂a₁ and A = a₁a₂ are expanded, x₁x₂ is split without error and the terms are summed
+with compensation (the coefficient-table idea of a hardware implementation); a small e at the end is
+scaled by a power of two first. Against exact fractions (30,000 pairs: small middle s, both near one end,
+across a boundary, nearly equal) sign and region were always right and s stayed within 1.3 eps for
+normal inputs and results. `tri_scale(T, e)` is n^e for any real e: the ends take the power of the pair
+(a′^e, b′^e) (no detour through log, which would multiply the absolute error of log n by |e·log n|), and a
+middle result is tanh(e·log n/2), also when an end input lands in the middle (e < 1); within 2.7 eps.
 
 ### Projective three-region form (`triproj`)
 
@@ -444,6 +459,25 @@ the carry is decided exactly and the small component stays within 0.5 eps. The c
 (v′ = v₁v₂ + u₁u₂) are the same four products with one sign changed. `qd_of_angle`, `qd_of_xy`, `qd_angle`, `qd_xy`, `qd_inv` and
 `qd_t` (the t inside a quadrant, tan(α − π/4)) convert; `qd_cexp` and `qd_clog` split the complex exp and log into the size (a pair,
 §4 of the document) and the direction. The direction of 0 is (0, (1 : 0)) (arg 0 = 0).
+
+`qd_of_angle` reduces modulo π/2 with Cody–Waite (π/2 in three parts, the remainder as a sum of two
+numbers) and, for |θ| ≥ 2¹⁹·π/2, with Payne–Hanek (2/π as a 1,400-bit integer, exact in Python integers);
+the sign of the remainder r picks the side, and the distance to the nearer axis is formed from r itself.
+Against 3,000-bit arithmetic it stays within 1.06 eps, including the double closest to a multiple of π/2
+(6381956970095103·2⁷⁹⁷). In torch the value comes from this reduction and the gradient passes through θ.
+`qd_cexp` gives the size in the three-region form.
+
+### Special functions (`special`)
+
+Library functions lose relative precision in parts of their range: log Γ near its roots x = 1, 2
+(2,449 eps at x = 2.00075), and Γ formed as e^(log Γ) multiplies the absolute error of log Γ by log Γ.
+The output here is the three-region form, and each region gets the formula that holds its own
+deviation directly. `lgamma` uses the series of A&S 6.1.33 on [0.5, 3.5) (4.75 eps everywhere);
+`tri_gamma` takes tanh(log Γ/2) in the middle and 1/Γ directly at the end (n·e^(−log Γ(1+n)) below 1,
+Γ itself up to 171; 3.4 eps); Γ(0) = 0 by the pseudo-inverse, which agrees with Γ(0) = Γ(1)/0 under
+a/0 = 0. `tri_rgamma` is its exact reciprocal, `sv_lgamma` the real-type log Γ. `tri_erf` takes erf(x) in
+the middle (|x| < 0.4769) and erfc(|x|) — the distance to the end — at both ends, so erf(10), which rounds
+to 1 in float, keeps 2.1·10⁻⁴⁵ (0.49 eps); both ends stay unreached.
 
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
 
@@ -635,7 +669,9 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    真ん中 log((v + u)/(v − u))）、t では持てない遠い値も相対精度のまま（float64 の t は |log n| ≈ 37 で頭打ち、射影の形なら 10³⁰⁰ で 690.78; 200 ビットの計算と比べて
    float64・float32 とも 1.8 eps 以内）。`beta` は `sv_of` と同じ softplus の分け方で n = 1 でも何回でも微分できる（そこで d log n/dt = 2）代わりに、n = 1 のすぐそばは
    相対精度でなく絶対精度。n = 0 は予約語 log 0 = 0（級数 Σ(1/k)((n − 1)/n)^k が a/0 = 0 で項ごとに 0）なので `sv_exp` で戻すと n = 1。
-   `sv_exp(f, pair=True)` は対 (2σ(−z), 2σ(z)) で戻し、t なら 1 に丸まる所でも端までの距離を保つ。
+   `sv_exp(f, pair=True)` は対 (2σ(−z), 2σ(z)) で戻し、t なら 1 に丸まる所でも端までの距離を保つ。`sv_exp(f, form='tri')` は 3 領域の形で返し（n ≈ 1 のそばも両端も相対精度;
+   入力 z 自身の丸めは exp の条件数 |z| 倍）、`sv_log_tri` はそこから戻す。`sv_sign_abs` は符号と |n₊ − n₋|（3 領域の形）、`sv_compare` は和どうしの比較
+   （n₁₊ + n₂₋ と n₂₊ + n₁₋; 引き算は tri_diff の中だけ, 差が和の 64 eps 以内は正確な分数で比べ直す）で大小を返す。
    `sv_of(z)` は max(z, 0) で分けるので原点で滑らかでない。`sv_of(z, beta)` は softplus(βz)/β と softplus(−βz)/β で分け、差がちょうど z なので値を保ち何回でも微分できる
    （代わりに原点で両側に log 2/β の打ち消される分が残る）。
    負の係数: `table_signed(c)` は符号まちまちの実数の構造定数（行列・リー代数・任意の実代数）を、成分を 2 倍にした負でない表にする（(σe_a)(τe_b) の係数 c は
@@ -653,6 +689,10 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    （t = 10⁻²⁰ が 0 に戻る）。3 領域なら始まり・基準・終わりのどの近くも相対精度（float64 で距離 10⁻³⁰⁰ まで）。境界 ±½ は 1 − t が正確になる所（Sterbenz）で、
    領域を行き来しても丸めが入らない（n では 3 と ⅓）。±0.3・±0.7 と 1000 桁の計算で比べると、演算の精度は同じ（入力と結果の丸めで避けられない誤差の 1.5 倍以内）で、t → 3 領域 → t がちょうど戻ることと最も近い点からの距離の精度の両方を満たすのは ±½ だけ。演算 `tri_mul`・`tri_div`・`tri_add`・`tri_parallel`・`tri_pow`・`tri_recip`: 逆数 (−s, −r) は正確
    （0 は 0 のまま）、並列は逆数の双対。積・和・べきは大きいほうが 1 の対で正の数の積と和だけ、真ん中の結果は t の式か反対の端どうしの比 (B − A)/(A + B)。行は `row.tri(x)`。
+   `tri_diff(X, Y)` は n₁ − n₂ の符号と |n₁ − n₂|（3 領域の形）: 対の成分を領域ごとの (1, x) の一次式（始まり (2 − e, e)・真ん中 (1 − s, 1 + s)・終わり (e, 2 − e)）で書き、
+   D = b₁a₂ − b₂a₁ と A = a₁a₂ を展開して x₁x₂ を誤差なしに分け、補正つきで足す（回路の係数の表と同じ考え方; 終わりの小さな e は 2 のべきで大きくしてから）。正確な分数と
+   比べて 3 万組で符号と領域の誤り 0・1.3 eps 以内（正規数の範囲）。`tri_scale(T, e)` は実数のべき: 端は対のべき (a′^e, b′^e)（log を経由すると log n の絶対誤差が
+   |e·log n| 倍に増える）、真ん中の出力は tanh(e·log n/2)（端の入力が真ん中に来る e < 1 も）; 2.7 eps 以内。
    **射影化した 3 領域の形** `triproj`（ユーザ案）: t = r + u/v として 3 領域のずれを比のまま持ち、演算に割り算を使わない。v は 2 のべきで [½, 1) に割り直す（指数をずらすだけ）。
    対は共通因子 1/v を払った (|u|, 2v − |u|)・(v − u, v + u)、結果の領域は B と 3A の比較だけで決める。`tp_mul`・`tp_add`・`tp_div`・`tp_parallel`・`tp_pow`（2 進のべき乗）・
    `tp_recip`（(u, v, r) → (−u, v, −r)）は積・和・比較・指数のずらしだけで、割り算は読み出し（`tri_of_tp`・`t_of_tp`）の 1 回だけ。v を縮めるのは 2¹⁶ を超えたときだけ（非正規数の u を右にずらすと丸まるため）。
@@ -668,6 +708,14 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    （実部は誤差なしの積で, 軸のすぐそば 10⁻³⁰⁰ でも判定はちょうど・小さい成分は 0.5 eps 以内）。繰り上がりの候補は各 α が π/4 より小さいかだけで決まり、
    3 領域の積の候補と同じ形（円の回転と ⊕ は u₁u₂ の符号だけ違う 4 つの積）。`qd_of_angle`・`qd_of_xy`・`qd_angle`・`qd_xy`・`qd_inv`・`qd_t`、
    複素数の exp・log は大きさ（対）と向きに分けて `qd_cexp`・`qd_clog`。0 の向きは (0, (1 : 0))（arg 0 = 0）。
+   `qd_of_angle` は π/2 を法に Cody–Waite（π/2 を 3 つに分けた定数, 余りを本体 + 誤差で）、|θ| ≥ 2¹⁹·π/2 は Payne–Hanek（2/π を 1,400 ビットの整数で、Python の整数でちょうど）で縮め、
+   余り r の符号で側を選んで近い軸からの距離を r から直接作る（3,000 ビットの計算と比べて π/2 の倍数にいちばん近い double を含めて 1.06 eps 以内; torch では勾配が θ を通る）。
+   `qd_cexp` の大きさは 3 領域の形。
+   **特殊関数** `special`: 標準の関数は値の領域によって相対精度を失う（log Γ は根 x = 1, 2 のそばで桁違い・x = 2.00075 で 2,449 eps; e^(log Γ) で作る Γ は log Γ の
+   絶対誤差を log Γ 倍に増やす）。出力を 3 領域の形にし、領域ごとに「その領域のずれを直接持つ式」を選ぶ: `lgamma` は [0.5, 3.5) で A&S 6.1.33 の級数（どこでも 4.75 eps）、
+   `tri_gamma` は真ん中 tanh(log Γ/2)・終わりは 1/Γ を直接（1 未満は n·e^(−log Γ(1+n))・171 までは Γ を直接; 3.4 eps）、Γ(0) = 0（擬似逆 = 漸化式 Γ(1)/0 を a/0 = 0 で）。
+   `tri_rgamma` はその逆数（正確）、`sv_lgamma` は実数型の log Γ。`tri_erf` は真ん中（|x| < 0.4769）erf(x)・両端 erfc(|x|) = 端までの距離（float で 1 に丸まる erf(10) でも
+   2.1·10⁻⁴⁵ が残る; 0.49 eps）、両端には届かない。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮 `scale_chart`（n^e; 負は逆数の向き。始まり 0 はどの e ≠ 0 でも始まりのまま = `recip` と同じ擬似逆、0⁰ = 1; 対の上の実数のべきは `pscale`）、はみ出し `exceed`。

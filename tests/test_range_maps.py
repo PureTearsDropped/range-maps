@@ -703,9 +703,9 @@ def test_circle_quadrants():
         got = Fr(float(P[k, 1])) / Fr(float(P[k, 0])) if ex < 0 else Fr(float(P[k, 0])) / Fr(float(P[k, 1]))
         assert abs(float(got / want) - 1) <= 2 * eps, k                                         # 軸からの距離の比を相対精度で
     z = R.normal(size=500) + 3j * R.normal(size=500)
-    Pz, Qz = rm.qd_cexp(z.real, z.imag); X, Y = rm.qd_xy(Qz)
-    assert np.allclose(Pz[..., 1] / Pz[..., 0] * (X + 1j * Y), np.exp(z))
-    re, th = rm.qd_clog(rm.pair_of_n(np.abs(z)), rm.qd_of_xy(z.real, z.imag))
+    Tz, Qz = rm.qd_cexp(z.real, z.imag); X, Y = rm.qd_xy(Qz)                                    # 大きさは 3 領域の形
+    assert np.allclose(rm.n_of_tri(Tz) * (X + 1j * Y), np.exp(z))
+    re, th = rm.qd_clog(rm.tri_of_n(np.abs(z)), rm.qd_of_xy(z.real, z.imag))
     assert np.allclose(re, np.log(np.abs(z))) and np.allclose(np.exp(1j * th), z / np.abs(z))
     try:
         import torch
@@ -714,6 +714,92 @@ def test_circle_quadrants():
     at, bt = torch.tensor(a[:100]), torch.tensor(b[:100])
     Qt = rm.qd_mul(rm.qd_of_angle(at), rm.qd_of_angle(bt))
     assert np.allclose(rm.qd_angle(Qt).numpy(), rm.qd_angle(rm.qd_mul(rm.qd_of_angle(a[:100]), rm.qd_of_angle(b[:100]))))
+
+
+def test_region_precise_operations():
+    """値域の領域ごとの式: tri_diff（差）・sv_sign_abs・sv_compare・tri_scale（実数のべき）・sv_exp(form='tri')・sv_log_tri。正規数の範囲で相対精度。"""
+    from fractions import Fraction as Fr
+    R = np.random.default_rng(18); eps = np.finfo(float).eps; tiny = np.finfo(float).tiny
+    def nval(s, r):
+        t = Fr(int(r)) + Fr(float(s)); return (1 + t) / (1 - t)
+    def s_of(n):                                                                       # n（分数）→ 3 領域の (r, s)
+        r = 1 if n >= 3 else (-1 if n <= Fr(1, 3) else 0); return r, (n - 1) / (n + 1) - r
+    N = 2500; r1 = R.integers(-1, 2, N).astype(np.int8); r2 = np.where(R.random(N) < 0.5, r1, R.integers(-1, 2, N)).astype(np.int8)
+    def rs(r):
+        e = np.where(R.random(N) < 0.5, 10.0 ** R.uniform(-300, np.log10(0.5), N), R.uniform(0.3, 0.5, N))
+        return np.where(r == 1, -e, np.where(r == -1, e, R.choice([-1, 1], N) * np.minimum(e, 0.4999)))
+    s1 = rs(r1); s2 = np.where(R.random(N) < 0.4, s1 * (1 + R.choice([-1, 1], N) * 10.0 ** R.uniform(-15, -2, N)), rs(r2))
+    s2 = np.where((r2 == 1), -np.abs(s2), np.where(r2 == -1, np.abs(s2), np.clip(s2, -0.4999, 0.4999))); s2 = np.clip(s2, -0.5, 0.5)
+    sg, (s, r) = rm.tri_diff((s1, r1), (s2, r2))
+    for k in range(0, N, 3):                                                           # 差: 符号・領域・相対精度
+        d = nval(s1[k], r1[k]) - nval(s2[k], r2[k]); assert ((d > 0) - (d < 0)) == sg[k]
+        if d == 0: continue
+        rr, want = s_of(abs(d)); assert rr == r[k]
+        if abs(want) >= tiny: assert abs(Fr(float(s[k])) / want - 1) <= 2 * eps, k
+    z1 = R.normal(0, 3, 1000) * 10.0 ** R.uniform(-5, 5, 1000); z2 = np.where(R.random(1000) < 0.5, z1 * (1 + 10.0 ** R.uniform(-16, -3, 1000)), R.normal(0, 3, 1000)); z2[:50] = z1[:50]
+    x, y = rm.sv_of(z1[:, None]), rm.sv_of(z2[:, None]); c = R.uniform(0, 1e3, 1000)
+    xc = rm.t_of_n(np.stack([rm.n_of_t(x[:, 0]) + c, rm.n_of_t(x[:, 1]) + c], -1))          # 同じ値を両側に証拠のある形で
+    nf = lambda t: (1 + Fr(float(t))) / (1 - Fr(float(t)))
+    cmp = rm.sv_compare(xc, y); sga, Ta = rm.sv_sign_abs(xc)
+    for k in range(1000):
+        d = (nf(xc[k, 0]) - nf(xc[k, 1])) - (nf(y[k, 0]) - nf(y[k, 1])); assert ((d > 0) - (d < 0)) == cmp[k], k
+        a = nf(xc[k, 0]) - nf(xc[k, 1]); assert ((a > 0) - (a < 0)) == sga[k]
+    for ex in (0.5, 0.01, 2.7, -0.4):                                                     # 実数のべき: 端の入力が真ん中に来る組も
+        S, Rr = rm.tri_scale((s1, r1), ex); n = rm.n_of_tri((s1, r1)); ok = (n > 1e-100) & (n < 1e100)
+        assert np.allclose(rm.n_of_tri((S, Rr))[ok], n[ok] ** ex, rtol=1e-12)
+    S, Rr = rm.tri_scale((np.array([0.0, -0.25]), np.array([-1, 1], np.int8)), 0.5)           # 始まり 0 は 0 のまま・終わりの入力（n = 7）が真ん中に
+    assert S[0] == 0 and Rr[0] == -1 and Rr[1] == 0 and abs(rm.n_of_tri((S, Rr))[1] - 7 ** 0.5) < 1e-14
+    zz = np.concatenate([R.normal(0, 3, 500), np.sign(R.normal(size=300)) * 10.0 ** R.uniform(-300, 2, 300)])
+    from range_maps.signed import _log_factored
+    T = rm.sv_exp(_log_factored(np, zz, np.zeros_like(zz, bool), None, False), form='tri')
+    small = np.abs(zz) < 1e-3; assert np.allclose(T[0][small], np.tanh(zz[small] / 2), rtol=4 * eps, atol=0)  # n ≈ 1 のそばも相対精度
+    G = rm.sv_log_tri(T); z2 = G[0][..., 1] / G[0][..., 0] * (G[1][..., 0] - G[1][..., 1]); assert np.all(np.abs(z2 - zz) <= 4 * eps * np.abs(zz))
+
+
+def test_special_functions():
+    """erf・log Γ・Γ・1/Γ を領域ごとの式で: log Γ は根のそばも相対精度・Γ(0) = 0・Γ が大きい所も・erf は端までの距離を残す。"""
+    import math
+    eps = np.finfo(float).eps
+    x = np.array([1 + 1e-10, 1 - 1e-12, 2 + 1e-14, 2 - 3e-9, 1.4, 2.6, 3.4])
+    L = rm.lgamma(x); EG = 0.5772156649015329; z2 = 1.6449340668482264 / 2                     # log Γ(1 + ε) = −γε + ζ(2)ε²/2 − …
+    e = x - np.array([1, 1, 2, 2, 0, 0, 0])                                                     # ε はちょうど（1 + 10⁻¹⁰ は float で丸まるので x − 1 から）
+    assert abs(L[0] / (-EG * e[0] + z2 * e[0] ** 2) - 1) < 1e-14 and abs(L[1] / (-EG * e[1]) - 1) < 1e-11
+    assert abs(L[2] / ((1 - EG) * e[2]) - 1) < 1e-13 and abs(L[3] / ((1 - EG) * e[3]) - 1) < 1e-8  # log Γ(2 + ε) ≈ (1 − γ)ε
+    assert np.allclose(L[4:], [math.lgamma(v) for v in x[4:]], rtol=1e-14)
+    assert rm.lgamma(np.array([1.0, 2.0, 0.0])).tolist() == [0.0, 0.0, 0.0]
+    s, r = rm.tri_gamma(np.array([0.0, 1.0, 2.0, 3.0, 10.0, 1e-300, 200.0]))
+    assert s[0] == 0 and r[0] == -1 and s[1] == 0 and s[2] == 0                              # Γ(0) = 0（擬似逆）, Γ(1) = Γ(2) = 1
+    n = rm.n_of_tri((s, r)); assert abs(n[3] - 2) < 1e-15 and abs(n[4] / 362880 - 1) < 4 * eps and abs(n[5] / 1e300 - 1) < 4 * eps
+    assert r[6] == 1 and -1e-300 < s[6] < 0                                                    # Γ(200) は float の外: 終わりの一つ手前まで（届かない）
+    rs, rr = rm.tri_rgamma(np.array([0.0, 3.0])); assert rs[0] == 0 and rr[0] == -1 and abs(rm.n_of_tri((rs, rr))[1] - 0.5) < 1e-15
+    F = rm.sv_lgamma(np.array([1 + 1e-10, 0.5])); z = F[0][..., 1] / F[0][..., 0] * (F[1][..., 0] - F[1][..., 1])
+    assert abs(z[0] / L[0] - 1) < 4 * eps and abs(z[1] - math.lgamma(0.5)) < 1e-15
+    s, r = rm.tri_erf(np.array([0.0, 1e-300, 0.3, 0.4769362762044699, -0.6, 10.0, -10.0, 40.0]))
+    assert s[0] == 0 and abs(s[1] / (2 / math.sqrt(math.pi) * 1e-300) - 1) < 4 * eps and abs(s[2] - math.erf(0.3)) < 1e-17
+    assert r[3] == 1 and abs(s[3] + 0.5) < 1e-15 and r[4] == -1 and abs(s[4] - math.erfc(0.6)) < 1e-16
+    assert r[5] == 1 and abs(s[5] / -math.erfc(10.0) - 1) < 4 * eps and r[6] == -1 and abs(s[6] / math.erfc(10.0) - 1) < 4 * eps  # erf(10) は float で 1 だが s は残る
+    assert -1e-300 < s[7] < 0                                                                  # 届かない
+
+
+def test_angle_reduction():
+    """角度の縮小: Cody–Waite と Payne–Hanek（2/π を 1,400 ビットの整数で）。π/2 の倍数にいちばん近い double でも、近い軸からの距離を相対精度で。"""
+    import math
+    eps = np.finfo(float).eps
+    cases = [(6381956970095103.0 * 2.0 ** 797, 1, 4.6871659242546276111e-19), (1e22, 3, 0.55061893423580964591),
+             (2.0 ** 1023, 1, 0.59816590407208436278), (193924.23132079074, 3, 1.4267023187352127447e-11), (1e300, 2, 0.61307615735733599249)]
+    th = np.array([c[0] for c in cases]); q, P = rm.qd_of_angle(th)                          # 参照は 3,000 ビットの計算で作った値
+    for k, (x, qq, d) in enumerate(cases):
+        c, s = P[k]; dg = math.atan(min(c, s) / max(c, s))
+        assert q[k] == qq and abs(dg / d - 1) < 4 * eps, (x, q[k], dg, d)
+    th = -th; q2, P2 = rm.qd_of_angle(th); a1, a2 = rm.qd_angle((q, P)), rm.qd_angle((q2, P2))   # 逆向き
+    dd = (a1 + a2) % (2 * math.pi); assert np.all(np.minimum(dd, 2 * math.pi - dd) < 1e-12)
+    try:
+        import torch
+    except ImportError:
+        return
+    t = torch.tensor([0.3, 2.5, 1e7], dtype=torch.float64, requires_grad=True)                 # torch: 値は同じで、勾配は θ を通る
+    qt, Pt = rm.qd_of_angle(t); X, Y = rm.qd_xy((qt, Pt)); (X.sum() + Y.sum()).backward()
+    assert torch.allclose(t.grad, -torch.sin(t.detach()) + torch.cos(t.detach()), atol=1e-9)
 
 
 def test_scale_chart_start_and_pscale():
