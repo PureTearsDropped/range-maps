@@ -42,7 +42,7 @@
 """
 import numpy as np
 from ._backend import _xp, _cat, _safe_div, _like, _below, _floor_tiny
-from .ops import t_of_n, n_of_t, boxplus
+from .ops import t_of_n, n_of_t, _n_of_t, boxplus
 from .hyper import cd_prod
 
 _TABLES = {}
@@ -203,8 +203,8 @@ class _nullctx:
 
 def sv_value(x):
     """符号つき真偽値ベクトル → 元の多元数 z = n₊ − n₋（A 成分）。"""
-    A = x.shape[-1] // 2; n = n_of_t(x)
-    return n[..., :A] - n[..., A:]
+    A = x.shape[-1] // 2; n = n_of_t(x)                                               # 終わりの一つ手前は ∞（= 最大の値より大きい）
+    return n[..., :A] - n[..., A:]                                                     # 両側とも ∞ なら差は決まらない（NaN）
 
 
 def table_of(elements, mul, key=None):
@@ -377,10 +377,10 @@ def sv_one(A, like=None):
 
 def sv_size(x):
     """大きさ = 総量 Σn の t。積でちょうど ⊕ になる: sv_size(x·y) = sv_size(x) ⊕ sv_size(y)。"""
-    return t_of_n(n_of_t(x).sum(-1))
+    return t_of_n(_n_of_t(x).sum(-1))
 
 
 def sv_split(x):
     """(大きさ t, 向き = 符号つき基底の上の配分 n/Σn)。全部偽（総量 0）では向きは全部 0（決まらない）。"""
-    n = n_of_t(x); s = n.sum(-1)
+    n = _n_of_t(x); s = n.sum(-1)
     return t_of_n(s), _safe_div(_xp(x), n, s[..., None])

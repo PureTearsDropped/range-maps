@@ -1364,6 +1364,20 @@ def test_float_exits_beyond_range():
             assert not np.isnan(v).any() and np.array_equal(np.isinf(v), np.isinf(want)) and np.array_equal(np.signbit(v), np.signbit(want)), (dt, v, want)
 
 
+def test_t_form_last_step_reads_as_beyond():
+    """t の形の終わりの一つ手前は「この値か、それより大きい」の一区画: 読み出し（n_of_t・sv_value）は ∞、その一つ下は有限。
+    計算（sv_size・sv_split）は有限のまま進む（∞/∞ を作らない）。"""
+    for dt in (np.float16, np.float32, np.float64):
+        last = np.nextafter(dt(1), dt(0)); below = np.nextafter(last, dt(0))
+        n = rm.n_of_t(np.array([last, below, -1, 0], dt))
+        assert np.isinf(n[0]) and n[0] > 0 and np.all(np.isfinite(n[1:])) and n[2] == 0 and n[3] == 1, (dt, n)
+        big = float(np.finfo(dt).max) * 0.75
+        z = rm.sv_value(rm.sv_of(np.array([[big], [-big], [3.0]], dt)))
+        assert np.isposinf(z[0, 0]) and np.isneginf(z[1, 0]) and abs(float(z[2, 0]) - 3) <= 8 * float(np.finfo(dt).eps) * 3, (dt, z)
+        x = rm.sv_of(np.array([[big, 2.0]], dt)); size, dirn = rm.sv_split(x)
+        assert np.all(np.isfinite(np.asarray(dirn, float))) and np.all(np.isfinite(np.asarray(size, float))), (dt, size, dirn)
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

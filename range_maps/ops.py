@@ -48,9 +48,18 @@ def t_of_n(n):
     return _below(xp.where(fin, (nf - 1) / (nf + 1), 1 - 2 / (n + 1)))
 
 
-def n_of_t(t):
-    """t ∈ [−1, 1) → n = (1 + t)/(1 − t)。"""
+def _n_of_t(t):
+    """計算用: t ∈ [−1, 1) → n = (1 + t)/(1 − t)（いつも有限; 終わりの一つ手前は有限の大きな数）。"""
     return (1 + t) / (1 - t)
+
+
+def n_of_t(t):
+    """読み出し用: t ∈ [−1, 1) → n = (1 + t)/(1 − t)。ただし終わりの一つ手前（その型で 1 より小さい最大の数）は ∞ と読む:
+    t の形ではそこが「この値か、それより大きい」をまとめた一区画なので、有限の一点として見せると大きな値が黙って小さく化ける
+    （float64 なら 1.3e308 が 1.8e16 に）。∞ = その型の最大の値より大きい。計算の途中では _n_of_t を使う。"""
+    xp = _xp(t); n = _n_of_t(t)
+    last = t >= _below(xp.ones_like(t))
+    return xp.where(last, xp.full_like(n, float('inf')), n)
 
 
 def oplus(t1, t2):
