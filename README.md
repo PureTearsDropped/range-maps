@@ -327,6 +327,20 @@ the direction a distribution. Two kinds of zero separate: a structural zero (s =
 matrices) is all-false inside the box too, while a cancelling zero (v × v in so(3), sedenion zero
 divisors) keeps non-false components in the box. `table_laws` reports the gain range and structural zeros.
 
+Logarithm and exponential. log n is two mirror-image branches joined at n = 1 (negative for t < 0,
+positive for t ≥ 0, log(1/n) = −log n), so it is kept as a size and a direction: a signed vector on
+±e₀ in factored form, the size |log n| = 2 atanh|t| as a pair and the direction as the sign
+(`sv_log(t)`; the reciprocal swaps the two directions). `sv_log_tp` starts from the projective
+three-region form and uses the distance to the end directly — log(2v − |u|) − log|u| at the ends,
+log((v + u)/(v − u)) in the middle — so values far beyond what t can hold keep relative precision
+(t stops at |log n| ≈ 37 in float64; from the projective form 10³⁰⁰ gives 690.78). Measured against
+200-bit arithmetic the error stays within 1.8 eps in float64 and float32. `beta` splits the sign
+with softplus as in `sv_of`, which makes log n infinitely differentiable at n = 1 (d log n/dt = 2
+there) at the price of absolute rather than relative precision right next to n = 1. n = 0 takes
+log 0 = 0, a reserved word (the series Σ(1/k)((n − 1)/n)^k gives 0 term by term under a/0 = 0), so
+`sv_exp` of it returns n = 1. `sv_exp(f, pair=True)` goes back to the pair (2σ(−z), 2σ(z)), which
+keeps the distance to the end even where t would round to 1.
+
 Boundedness. `sv_mul`, `sv_factor`, `sv_mul_f` (with the pair) and `sv_unfactor` never form n: every
 value stays in [−1, 1] (the pair in [0, 2]); the unreached end 1 is reached only by rounding and nothing
 turns into NaN after that (a component rounded to 1 takes the whole direction). Only
@@ -439,6 +453,36 @@ the neighbouring region's form, or |u| held at v/2).
   reference; `scale_chart(y, e, chart)` (n ↦ n^e) keeps the reference, and e < 0 swaps the ends.
 - `exceed(y, lo, hi)`: how far a value left its interval — a sign that a relator is wrong.
 
+## 7. Types as copies of one interval
+
+Every type above is built from one half-open interval s ∈ (0, 1] — 1 is reached, 0 is not — by
+copying it, orienting the copies and joining them:
+
+| type | range | from s |
+| --- | --- | --- |
+| sign, exponent λ | [−1, 0) and (0, 1] | two copies of s itself (±); they face each other at 0, which neither reaches |
+| non-negative quantity n | [0, ∞) | n = (1 − s)/s: s = 1 gives 0 (reached), s → 0 gives ∞ (not reached) |
+| real number, log n | (−∞, 0] and [0, ∞) | two copies of n joined at their reached end 0 |
+| t | [−1, 1) | t = 1 − 2s |
+| probability | [0, 1) | p = 1 − s |
+
+There are two ways to join copies. Real-type copies share their reached end: 0 is one point reached
+from both sides, ±∞ are not reached. Sign-type copies face each other at their unreached end: 0 is
+reached from neither side, ±1 are reached. The two are reciprocal: (0, 1] is [1, ∞) under 1/x. In
+every type the reached ends come from s = 1 and the unreached ones from s → 0.
+
+s is already in the library: it is half of the pair's a = 2/(n + 1), the component that keeps the
+distance to the unreached end at relative precision, so holding n as the pair (`pair_of_n`) holds it
+as s.
+
+A value is a size and a direction (`signed`: the size as a pair, the direction as a distribution over
+the signed basis), and a type is a choice of copies for each. log n (`sv_log`) is real-type: two
+mirror-image branches joined at n = 1, the reciprocal swapping them. The exponent λ of n^λ
+(`scale_chart`) is sign-type: λ = 1 (the identity) and λ = −1 (the reciprocal) are reached
+and are each other's negation, λ·μ stays in the set (powers of powers), |λ| ≤ 1 never widens
+|log n|, and λ → 0 (after dividing by λ) is log — the limit that no finite root reaches. Sums of
+exponents, as when powers of the same n are multiplied, do leave the set.
+
 ## Run
 
 ```bash
@@ -545,6 +589,12 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    `table_of` で入る。頂点でない配分は確率的な積で向きを混ぜる。`sv_mul(x, y, table=...)` は整数の表・構造定数・学習する torch の重みを受け、`table_laws` が法則を調べる。
    精度と費用: 配分の表なら大きさと向きは積でちょうど分かれるので、分けた形（`sv_factor`・`sv_mul_f`・`sv_unfactor`: 大きさは補助座標の対を `pmul` で、向きは和 1 の配分）の
    まま掛ければ、大きな n を作らず終わりに丸まらない。一般の構造定数は m³ 個、整数の表（ラテン方陣・群・ループ）は m² 個で積も m² 項を集めて足すだけ。
+   log と exp: log n は n = 1 でつながった鏡像の 2 本（t < 0 で負・t ≥ 0 で正, log(1/n) = −log n）なので、大きさ |log n| = 2 atanh|t|（対）と向き（符号）の組 =
+   ±e₀ の符号つきベクトルの分けた形で持つ（`sv_log`; 逆数は向きの入れ替え）。`sv_log_tp` は射影の 3 領域の形から端までの距離を直接使い（端 log(2v − |u|) − log|u|・
+   真ん中 log((v + u)/(v − u))）、t では持てない遠い値も相対精度のまま（float64 の t は |log n| ≈ 37 で頭打ち、射影の形なら 10³⁰⁰ で 690.78; 200 ビットの計算と比べて
+   float64・float32 とも 1.8 eps 以内）。`beta` は `sv_of` と同じ softplus の分け方で n = 1 でも何回でも微分できる（そこで d log n/dt = 2）代わりに、n = 1 のすぐそばは
+   相対精度でなく絶対精度。n = 0 は予約語 log 0 = 0（級数 Σ(1/k)((n − 1)/n)^k が a/0 = 0 で項ごとに 0）なので `sv_exp` で戻すと n = 1。
+   `sv_exp(f, pair=True)` は対 (2σ(−z), 2σ(z)) で戻し、t なら 1 に丸まる所でも端までの距離を保つ。
    `sv_of(z)` は max(z, 0) で分けるので原点で滑らかでない。`sv_of(z, beta)` は softplus(βz)/β と softplus(−βz)/β で分け、差がちょうど z なので値を保ち何回でも微分できる
    （代わりに原点で両側に log 2/β の打ち消される分が残る）。
    負の係数: `table_signed(c)` は符号まちまちの実数の構造定数（行列・リー代数・任意の実代数）を、成分を 2 倍にした負でない表にする（(σe_a)(τe_b) の係数 c は
@@ -575,6 +625,16 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。
+7. **型の作り方**: どの型も、一本の半開区間 s ∈ (0, 1]（1 に届き、0 には届かない）を写し、向きを決め、つないで作る。
+   符号・指数 λ = [−1, 0) と (0, 1]（s そのものを ± の 2 本; 0 で向かい合い、どちらも 0 には届かない）・0 以上の量 n = (1 − s)/s ∈ [0, ∞)
+   （s = 1 で 0 に届き、s → 0 で ∞ には届かない）・実数と log n = (−∞, 0] と [0, ∞)（n の 2 本を届く端 0 で貼り合わせる）・t = 1 − 2s ∈ [−1, 1)・
+   確率 p = 1 − s。つなぎ方は 2 通り: 実数型は届く端を共有し（0 は両側から届く 1 点・±∞ には届かない）、符号型は届かない端で向かい合う（0 にはどちらからも
+   届かず、±1 に届く）。二つは逆数の関係（(0, 1] は [1, ∞) を 1/x で写したもの）。どの型でも届く端は s = 1、届かない端は s → 0 から来る。
+   s はすでにライブラリの中にある: 対の a = 2/(n + 1) の半分で、届かない端までの距離を相対精度で持つ成分（n を対で持つ = s で持つ）。
+   値は大きさと向きの組（`signed`: 大きさは対・向きは符号つき基底の上の配分）で、型はそれぞれにどの写しを使うかの選び方。log n（`sv_log`）は実数型
+   （n = 1 でつながった鏡像の 2 本、逆数で入れ替わる）。n^λ（`scale_chart`）の指数 λ は符号型: λ = 1（恒等）と λ = −1（逆数）に届き互いの符号反転、
+   λ·μ はこの集まりに留まり（べきのべき）、|λ| ≤ 1 は |log n| を広げず、λ → 0（λ で割って）が log = 有限の根では届かない極限。指数の和（同じ n のべきの積）は
+   集まりから出る。
 
 1.0.0 が最初の公開版です。0.8.0 でこの流れに沿って整理し（`faces`・`targets`・`direction` と行の f・g を廃止、`Positive` は 0 を始まりとする `NonNegative` に）、
 1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。1.1.0 で並列の和・演算の真偽値としての読み・符号つき基底の真偽値ベクトル（`signed`: ケイリー＝ディクソン・任意の群やループ・学習する構造定数・負の係数の実代数の積を箱の中で, 大きさと向きを分けた形の積, 表の法則, 滑らかな符号の分け方）を足しました。1.2.0 で 3 領域の形（`tri`: 始まり・基準・終わりのうち最も近い点からの符号つきのずれ, 三つの点すべての近くで相対精度）とその射影版（`triproj`: t = r + u/v, 演算に割り算を使わない）を足し、精度の修正（べきを全域 tanh(k·atanh t) に・対の和とべきを縮めてから・同じ端どうしの比や基準に近い和の打ち消しを式の中で済ませ誤差なしの積と Sum3 相当の補正つきの和で・非正規数と float16・二つの数の倍率をまとめて決める）を入れました。引用は [CITATION.cff](CITATION.cff) を見てください（全部の版の DOI: [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182)、1.2.0 の DOI: [10.5281/zenodo.24863383](https://doi.org/10.5281/zenodo.24863383)、1.1.0 の DOI: [10.5281/zenodo.24858738](https://doi.org/10.5281/zenodo.24858738)、1.0.0 の DOI: [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183)）。

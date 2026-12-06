@@ -22,7 +22,7 @@ from .ops import (t_of_n, n_of_t, oplus, boxplus, ominus, tpow, recip, parallel,
                   pair_of_n, pair_of_t, t_of_pair, logn_of_pair, pmul, padd, pdiv, ppow, precip, pparallel)
 from .hyper import (NORMED, cd_prod, cd_conj, basis_squares, lift, lift_height, unlift, lift_outside,
                     lift_mul, lift_add, lift_conj, lift_neg, lift_inv, lift_div, cd_inv, cd_solve, lift_exp, lift_log, lift_pow, polar_tanh, polar_g, g_of_n, Stereo)
-from .signed import signed_table, table_of, table_tensor, table_signed, table_laws, sv_of, sv_value, sv_mul, sv_add, sv_neg, sv_conj, sv_one, sv_size, sv_split, sv_factor, sv_mul_f, sv_unfactor
+from .signed import signed_table, table_of, table_tensor, table_signed, table_laws, sv_of, sv_value, sv_mul, sv_add, sv_neg, sv_conj, sv_one, sv_size, sv_split, sv_factor, sv_mul_f, sv_unfactor, sv_log, sv_log_tp, sv_exp
 from .tri import (tri_of_t, t_of_tri, tri_of_n, n_of_tri, tri_of_logn, logn_of_tri, tri_of_pair, pair_of_tri,
                   tri_mul, tri_div, tri_add, tri_parallel, tri_pow, tri_recip)
 from .triproj import tp_of_tri, tri_of_tp, t_of_tp, tp_of_t, tp_of_n, tp_mul, tp_add, tp_recip, tp_div, tp_parallel, tp_pow

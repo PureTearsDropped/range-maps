@@ -678,6 +678,38 @@ def test_signed_precision_and_smooth():
 
 
 
+def test_sv_log():
+    """log n を大きさ |log n| と向き（±e₀）の組で: 2 atanh t と一致・逆数は向きの入れ替え・exp で戻る・積は和・射影の形から遠い値も・滑らか。"""
+    R = np.random.default_rng(16); eps = np.finfo(float).eps
+    zval = lambda F: F[0][..., 1] / F[0][..., 0] * (F[1][..., 0] - F[1][..., 1])
+    t = np.concatenate([R.uniform(-1, 1, 3000), np.sign(R.normal(size=1000)) * 10.0 ** R.uniform(-300, 0, 1000), 1 - 10.0 ** R.uniform(-15, 0, 500)])
+    t = t[(t > -1) & (t < 1) & (t != 0)]
+    F = rm.sv_log(t); z = zval(F)
+    assert np.all(np.abs(z - 2 * np.arctanh(t)) <= 4 * eps * np.abs(2 * np.arctanh(t)))           # 1 のすぐそば（|t| = 10⁻³⁰⁰）でも相対精度
+    G = rm.sv_log(-t); assert np.array_equal(G[0], F[0]) and np.array_equal(G[1], F[1][..., ::-1])   # 逆数 = 向きの ± の入れ替え
+    assert np.allclose(rm.sv_exp(F), t, rtol=0, atol=8 * eps)                                      # exp で戻る
+    assert np.allclose(rm.sv_log(t, log=True)[0], np.log(np.abs(2 * np.arctanh(t))), rtol=1e-13)
+    t1, t2 = R.uniform(-0.95, 0.95, (2, 500))                                                      # 積は和（向きの両側の証拠は打ち消さずに持つ）
+    s = rm.sv_add(rm.sv_unfactor(rm.sv_log(t1)), rm.sv_unfactor(rm.sv_log(t2)))
+    assert np.allclose(rm.sv_value(s)[..., 0], zval(rm.sv_log(rm.oplus(t1, t2))), atol=1e-12)
+    S0, d0 = rm.sv_log(np.array([-1.0, 0.0]))                                                      # n = 0 は log 0 = 0（予約語）, n = 1 も 0: どちらも全部偽
+    assert np.array_equal(S0, [[2, 0], [2, 0]]) and np.all(d0 == 0)
+    for dt, far in ((np.float64, 300), (np.float32, 37)):                                           # 射影の 3 領域の形から: t では 1 に丸まる遠い値も
+        n = np.array([10.0 ** far, 10.0 ** -far, 3.0, 1 / 3, 1 + 1e-6], dtype=dt)
+        z = zval(rm.sv_log_tp(rm.tp_of_n(n))).astype(np.float64); ex = np.log(n.astype(np.float64))
+        assert np.all(np.abs(z - ex) <= 8 * np.finfo(dt).eps * np.abs(ex)), (dt, z, ex)
+    assert zval(rm.sv_log(rm.t_of_tp(rm.tp_of_n(np.array([1e300])))))[0] < 40                     # t のままだと |log n| ≈ 37 で頭打ち
+    for beta in (1.0, 8.0):                                                                         # softplus の分け方でも値はそのまま
+        assert np.allclose(zval(rm.sv_log(t[:500], beta=beta)), 2 * np.arctanh(t[:500]), rtol=1e-12, atol=1e-15)
+    try:
+        import torch
+    except ImportError:
+        return
+    tt = torch.zeros(1, dtype=torch.float64, requires_grad=True)                                    # n = 1（つなぎ目）で滑らか: d log n / dt = 2
+    S, d = rm.sv_log(tt, beta=4.0); (S[..., 1] / S[..., 0] * (d[..., 0] - d[..., 1])).sum().backward()
+    assert torch.allclose(tt.grad, torch.full_like(tt.grad, 2.0))
+
+
 def test_signed_any_real_algebra():
     """符号まちまちの実代数（乱数・2×2 行列・so(3)）を負でない表に入れる: 写すと元の積・増幅・構造の 0 と打ち消しの 0・分けた形。"""
     R = np.random.default_rng(7)

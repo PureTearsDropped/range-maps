@@ -36,6 +36,8 @@
   有界性: sv_mul・sv_factor・sv_mul_f（対）・sv_unfactor は途中で n を作らず、どの値も [−1, 1)（対の a = 1 − t は 0 にしない）に収まる。
   届かない終わり 1 には丸めでも届かず、その一つ手前で止まる（float64 で総量 ≳ 10¹⁵ の t, 対では ≳ 10³⁰⁸）。そこから先も NaN にならない
   （1 の一つ手前に止まった成分は向きのほとんどを持つ）。有界でないのは sv_factor(x, log=True) だけ（深さを優先するときに選ぶ）。
+  log と exp（sv_log・sv_log_tp・sv_exp）: log n は n = 1 でつながった鏡像の 2 本なので、大きさ |log n| と向き（符号）の組 = 基底 ±e₀ の
+  符号つきベクトルの分けた形で持つ（逆数 = 向きの ± の入れ替え; log 0 = 0 は予約語）。
   numpy と torch のどちらでも動く。
 """
 import numpy as np
@@ -78,6 +80,74 @@ def sv_of(z, beta=None):
         zero = xp.zeros_like(z)
         return t_of_n(_cat(xp, [xp.where(z > 0, z, zero), xp.where(z < 0, -z, zero)]))
     return t_of_n(_cat(xp, [_softplus(xp, beta * z) / beta, _softplus(xp, -beta * z) / beta]))
+
+
+def _size_pair(xp, N):
+    """大きさ N ≥ 0 → 対 (2/(N + 1), 2N/(N + 1))（N が小さくても大きくても相対精度のまま）。"""
+    one = xp.ones_like(N); den = N + 1
+    return _cat(xp, [_floor_tiny((2 * one / den)[..., None]), (2 * N / den)[..., None]])
+
+
+def _log_factored(xp, z, zero, beta, log):
+    """log n = z（符号つき）から、符号つきベクトル（+e₀, −e₀）の分けた形 (S, d)。zero: log n = 0 として扱う要素（log 0 = 0 の予約語）。
+    z は符号つきのまま渡す（|z| と符号に分けてから組むと、z = 0 で |·| の勾配 0 が入り、softplus の滑らかさが消える）。"""
+    z = xp.where(zero, xp.zeros_like(z), z)
+    if beta is None:                                                                  # 向きは頂点: 正なら (1, 0)・負なら (0, 1)・0 なら全部偽（向き 0）
+        zero_ = xp.zeros_like(z); p, m = xp.where(z > 0, z, zero_), xp.where(z < 0, -z, zero_)
+    else:                                                                             # softplus で分ける: n± = softplus(±βz)/β（差はちょうど z, 何回でも微分できる）
+        p, m = _softplus(xp, beta * z) / beta, _softplus(xp, -beta * z) / beta
+    N = p + m; d = _cat(xp, [_safe_div(xp, p, N)[..., None], _safe_div(xp, m, N)[..., None]])
+    if log:
+        return xp.log(N), d
+    return _size_pair(xp, N), d
+
+
+def _log_ratio(xp, x, y):
+    """log((y + x)/(y − x))（|x| < y）を符号つきのまま滑らかに: x ≥ 0 は log1p(2x/(y − x))・x < 0 は −log1p(−2x/(y + x))
+    （どちらの側も端に近い方の差を直接使うので相対精度のまま; 境目 x = 0 での微分も 2/y で一致）。"""
+    zero = xp.zeros_like(x); pos = x >= 0
+    xp_, xm = xp.where(pos, x, zero), xp.where(pos, zero, x)                          # 選ばれない枝にも安全な値だけを渡す（torch の where は NaN の勾配を混ぜる）
+    return xp.where(pos, xp.log1p(2 * xp_ / (y - xp_)), -xp.log1p(-2 * xm / (y + xm)))
+
+
+def sv_log(t, beta=None, log=False):
+    """n（t ∈ [−1, 1) の値）→ log n の符号つき真偽値ベクトル（基底 +e₀, −e₀）を分けた形 (S, d) で。
+    log は n = 1 でつながった鏡像の 2 本（t < 0 で負・t ≥ 0 で正, log(1/n) = −log n = 向きの ± の入れ替え）なので、
+    大きさ |log n| = 2 atanh|t| と向き（符号）の組で持つ。S = 大きさの対（log=True なら log 大きさ）、d = 向き（和 1, 0 のときは全部 0）。
+    beta = None: 向きは頂点（t = 0 で滑らかでない）。beta > 0: sv_of と同じ softplus の分け方（何回でも微分できる; 原点で両側に log 2/β
+      が打ち消し合うので、n = 1 のすぐそばの log n は相対精度ではなく絶対精度 ≈ eps·log 2/β になる）。
+    t = −1（n = 0）は log 0 = 0（予約語: 級数 Σ(1/k)((n − 1)/n)^k が a/0 = 0 で項ごとに 0）として大きさ 0。exp で戻すと n = 1（予約語の代金）。
+    t のままでは端のそばの精度が t の丸めで決まる（float64 で |log n| ≈ 37 まで）。遠い値は sv_log_tp（射影の 3 領域の形）から。"""
+    xp = _xp(t); zero = t <= -1
+    z = _log_ratio(xp, xp.where(zero, xp.zeros_like(t), t), xp.ones_like(t))          # 2 atanh t = log((1 + t)/(1 − t))
+    return _log_factored(xp, z, zero, beta, log)
+
+
+def sv_log_tp(P, beta=None, log=False):
+    """射影化した 3 領域の形 (u, v, r)（range_maps.triproj）→ sv_log と同じ分けた形。端からの距離 |u|/v を直接使うので、
+    t では 1 に丸まる遠い値（|log n| が数百・数千）でも相対精度のまま: 端 |log n| = log(2v − |u|) − log|u|・真ん中 log((v + u)/(v − u))。"""
+    u, v, r = P; xp = _xp(u); au = xp.abs(u); one = xp.ones_like(au)
+    end = r != 0; zero = (r == -1) & (u == 0)
+    L_end = xp.log(2 * v - au) - xp.log(xp.where(au > 0, au, one))
+    z_end = xp.where(r == 1, L_end, -L_end)
+    z = xp.where(end, z_end, _log_ratio(xp, xp.where(end, xp.zeros_like(u), u), v))
+    return _log_factored(xp, z, zero, beta, log)
+
+
+def sv_exp(f, pair=False):
+    """sv_log の逆: 符号つきベクトルの分けた形 (S, d)（基底 +e₀, −e₀）の値 z → n = e^z の t（pair=True なら対 (1 − t, 1 + t)）。
+    z = N(d₊ − d₋)。対は (2σ(−z), 2σ(z))（σ はロジスティック関数）で、t に丸めると 1 に届くほど大きい z でも端からの距離を保つ。"""
+    S, d = f; xp = _xp(d)
+    if S.ndim == d.ndim - 1: N = xp.exp(S)
+    else: a, b = S[..., 0], S[..., 1]; N = b / a
+    z = N * (d[..., 0] - d[..., 1])
+    if pair:
+        return _cat(xp, [_floor_tiny((2 * _sigmoid(xp, -z))[..., None]), (2 * _sigmoid(xp, z))[..., None]])
+    return _below(xp.tanh(z / 2))
+
+
+def _sigmoid(xp, x):
+    return xp.exp(-_softplus(xp, -x))
 
 
 def sv_value(x):
