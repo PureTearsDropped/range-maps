@@ -832,6 +832,19 @@ def test_real_type():
     v = rm.re_value(rm.re_recip(rm.re_of(np.array([-4.0, 0.0, 0.5, 1.0])))); assert v.tolist() == [-0.25, 0.0, 2.0, 1.0]
     assert rm.re_value(rm.re_div(rm.re_of(np.array([3.0])), rm.re_of(np.array([0.0]))))[0] == 0                # 0 で割ると 0
     assert rm.re_value(rm.re_neg(rm.re_of(np.array([0.0]))))[0] == 0 and rm.re_neg(rm.re_of(np.array([0.0])))[0][0] == 1   # 0 は 1 点
+    for dt in (np.float16, np.float32, np.float64):                                              # 指数の範囲の端まで（外部の独立測定の指摘: 大きな値どうしの和で
+        fi = np.finfo(dt); e2 = float(fi.eps); hi = 0.9 * np.log10(float(fi.max)); n = 600        # D₁D₂ がアンダーフローし x − x が NaN・大小(X, X) が 1 だった）
+        a = (R.choice([-1, 1], n) * 10.0 ** R.uniform(-hi, hi, n)).astype(dt); b = (R.choice([-1, 1], n) * 10.0 ** R.uniform(-hi, hi, n)).astype(dt)
+        b[:100] = (-a[:100] * (1 + R.uniform(-0.01, 0.01, 100))).astype(dt)
+        with np.errstate(all='ignore'):
+            A, B = rm.re_of(a), rm.re_of(b)
+            for f, g in ((rm.re_add, lambda u, w: u + w), (rm.re_mul, lambda u, w: u * w), (rm.re_div, lambda u, w: u / w)):
+                Z = f(A, B); assert np.all(np.isfinite(Z[2]) & np.isfinite(Z[3]))
+                for k in range(n):
+                    ex = g(exact(A, k), exact(B, k))
+                    if ex != 0 and Fr(float(fi.tiny)) <= abs(ex) <= Fr(float(fi.max)): assert abs(exact(Z, k) / ex - 1) <= e2 / 2 * 1.01, (dt, f.__name__, k)
+            big = rm.re_of(np.array([float(fi.max) * 0.5, -float(fi.max) * 0.3], dtype=dt))
+            assert rm.re_value(rm.re_sub(big, big)).tolist() == [0.0, 0.0] and rm.re_compare(big, big).tolist() == [0, 0]
     try:
         import torch
     except ImportError:
