@@ -1343,6 +1343,27 @@ def test_edges_of_type_range_review2():
                     assert float(sg[i]) == (d > 0) - (d < 0), (dt, op, which, i)
 
 
+def test_float_exits_beyond_range():
+    """表示用の出口: 中の値が float の範囲を超えたら ±∞（= その型の最大の値より大きい）、下にこぼれたら ±0（符号を保つ）。NaN は出さない・警告も出さない。"""
+    import warnings
+    from range_maps import typed as TY
+    for dt in (np.float16, np.float32, np.float64):
+        fi = np.finfo(dt); big = np.array([fi.max * 0.75] * 2, dt); sm = np.array([fi.tiny * 2] * 2, dt); sg = np.array([1, -1], dt)
+        cases = []
+        with warnings.catch_warnings():
+            warnings.simplefilter('error')
+            R = TY.Real.of(big * sg)
+            cases += [(TY.to_float(R + R), [np.inf, -np.inf]), (TY.to_float(R * TY.Real.of(big)), [np.inf, -np.inf]),
+                      (TY.to_float(TY.Real.of(sg) / (TY.Real.of(sm) * TY.Real.of(sm))), [np.inf, -np.inf]),
+                      (TY.to_float(TY.Real.of(sm * sg) * TY.Real.of(sm)), [0.0, -0.0]),
+                      (TY.to_float(TY.Real.of(big) - TY.Real.of(big)), [0.0, 0.0])]
+            S = TY.Size.of(big); cases += [(TY.to_float(S * S), [np.inf, np.inf]), (TY.to_float(TY.Size.of(sm) * TY.Size.of(sm)), [0.0, 0.0])]
+            Tt = rm.tri_of_n(big); cases += [(rm.n_of_tri(rm.tri_mul(Tt, Tt)), [np.inf, np.inf])]
+        for v, want in cases:
+            v = np.asarray(v, float); want = np.asarray(want)
+            assert not np.isnan(v).any() and np.array_equal(np.isinf(v), np.isinf(want)) and np.array_equal(np.signbit(v), np.signbit(want)), (dt, v, want)
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

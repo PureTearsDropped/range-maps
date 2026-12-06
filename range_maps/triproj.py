@@ -135,7 +135,7 @@ def tp_of_n(n):
     """n → (u, v, r) を割り算なしで: 端は (−2, n + 1)・(2n, n + 1)、真ん中は (n − 1, n + 1)。∞ は終わりの一つ手前。"""
     xp = _xp(n); hi, lo = n >= 3, n <= 1 / 3; fin = n < float('inf'); nf = _f(xp, fin, n, xp.ones_like(n))
     one = xp.ones_like(n)
-    u = _f(xp, hi, -2 * one, _f(xp, lo, 2 * nf, nf - 1)); v = nf + 1
+    u = _f(xp, hi, -2 * one, _f(xp, lo, 2 * _f(xp, lo, nf, 0 * one), nf - 1)); v = nf + 1     # 使わない側に大きな n を入れない（2n があふれて警告になる）
     u = _f(xp, fin, u, -one); v = _f(xp, fin, v, one / _tiny(xp, n) if False else one)
     r = _tri._region(xp, hi, lo)
     u, v, r = _close(xp, u, v, r)

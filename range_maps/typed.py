@@ -20,6 +20,7 @@
   回路なら型の印を数ビット持ち、合わない組は「不明」の語（NaR）を返す形にできる（ライブラリでは TypeError）。
 """
 import numpy as np
+import numpy as _np
 from ._backend import _xp
 from . import real as _re, triproj as _tp, tri as _tri, circle as _ci
 
@@ -58,8 +59,9 @@ class Size(_Typed):
     def of(cls, n): return cls(_tp.tp_of_n(n))
 
     def value(self):
-        a, b = _tp._pair(self.P); xp = _xp(a)
-        return xp.where(a > 0, b / xp.where(a > 0, a, xp.ones_like(a)), xp.full_like(a, float('inf')))
+        a, b = _tp._pair(self.P); xp = _xp(a)                                         # float の範囲を超える n は ∞（= 最大の値より大きい）として読み出す
+        with _np.errstate(over='ignore'):
+            return xp.where(a > 0, b / xp.where(a > 0, a, xp.ones_like(a)), xp.full_like(a, float('inf')))
 
     def __mul__(self, o):
         if isinstance(o, Real): return size_to_real(self) * o

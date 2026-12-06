@@ -81,6 +81,9 @@ def re_value(R):
     """(s, k, p, q) → float（割り算はここだけ）。"""
     s, k, p, q = R; xp = _xp(p); out = k == 1; N, D = xp.where(out, q, p), xp.where(out, p, q)
     sf = s.to(p.dtype) if xp.__name__ == 'torch' else s.astype(p.dtype)
+    if xp.__name__ != 'torch':                                                         # float の範囲を超える |x| は ±∞（= 最大の値より大きい）として読み出す
+        with np.errstate(over='ignore'):
+            return sf * N / D
     return sf * N / D
 
 
