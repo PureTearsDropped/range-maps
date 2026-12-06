@@ -854,6 +854,35 @@ def test_real_type():
         rm.re_value(rm.re_add(rm.re_of(xt), rm.re_of(yt))).sum().backward(); assert abs(xt.grad.item() - 1) < 1e-12
 
 
+def test_typed_values():
+    """型つきの値: 定義された型の組だけ通し、ほかは型の誤り; 型を変えるのは関数（log・exp・to_circle・cos・sin…）; cos・sin は閉区間の型で端までの距離も。"""
+    import math
+    from range_maps import typed as T
+    a, b = T.Size.of(np.array([2.0, 0.0, 1e300])), T.Size.of(np.array([3.0, 5.0, 1e-300]))
+    assert np.allclose((a * b).value(), [6, 0, 1]) and np.allclose((a + b).value(), [5, 5, 1e300])
+    d = a - b; assert isinstance(d, T.Real) and np.allclose(d.value(), [-1, -5, 1e300])           # 量の差は符号を持つ
+    x = T.Real.of(np.array([-1.5, 2.0, 0.0]))
+    assert isinstance(x + a, T.Real) and np.allclose((x + a).value(), [0.5, 2.0, 1e300])          # Size → Real だけ黙って
+    assert np.allclose(T.real_abs(x).value(), [1.5, 2.0, 0.0]) and isinstance(T.real_abs(x), T.Size)
+    assert np.allclose(T.exp(T.log(T.Size.of(np.array([2.0, 7.0])))).value(), [2, 7])
+    assert T.log(T.Size.of(np.array([0.0]))).value()[0] == 0                                       # log 0 = 0（予約語）
+    assert np.allclose(T.power(T.Size.of(np.array([4.0, 0.0, 9e10])), T.Sign.of(np.float64(0.5))).value(), [2, 0, 3e5])
+    ang = np.array([0.3, math.pi / 2, 1e22, 1e-20, math.pi, -1.0]); c = T.to_circle(T.Real.of(ang))
+    assert np.allclose(T.cos(c).value(), np.cos(ang), atol=1e-15) and np.allclose(T.sin(c).value(), np.sin(ang), atol=1e-15)
+    s, r = T.cos(c).T; assert r[3] == 1 and abs(s[3] + 5e-41) < 1e-55                             # cos(10⁻²⁰): float では 1, 閉区間の型では 1 までの距離 5·10⁻⁴¹
+    rot = c * c; assert np.allclose(np.cos(rot.value()), np.cos(2 * ang), atol=1e-12)
+    th = T.arg(c).value(); assert np.allclose(np.cos(th), np.cos(ang), atol=1e-12) and np.allclose(np.sin(th), np.sin(ang), atol=1e-12)  # 10²² は float の % では縮まらない
+    assert np.allclose((T.Sign.of(np.array([0.5, -1.0])) * T.Sign.of(np.array([-0.5, -1.0]))).value(), [-0.25, 1.0])
+    sg = T.Sign.of(np.array([0.5]))
+    for bad in (lambda: c + x, lambda: c * x, lambda: T.cos(x), lambda: T.log(x), lambda: a * c, lambda: sg + sg, lambda: x * c,
+                lambda: T.exp(a), lambda: T.to_circle(a), lambda: T.power(x, sg), lambda: T.Sign.of(np.array([0.0]))):
+        try:
+            bad()
+        except (TypeError, ValueError):
+            continue
+        raise AssertionError('型の誤りにならなかった')
+
+
 def test_scale_chart_start_and_pscale():
     """n^e: 始まり n = 0 はどの e ≠ 0 でもちょうど始まり（e < 0 は recip と同じ擬似逆）・e = 0 は 0⁰ = 1・対の上の実数のべきは遠い値も保つ。"""
     t = rm.t_of_n(np.array([0.0, 0.25, 4.0]))

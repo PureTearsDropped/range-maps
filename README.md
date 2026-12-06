@@ -473,6 +473,24 @@ three-region form: the components of a pair are linear in (v, w) per region (w =
 the ends), so D = b₁a₂ − b₂a₁ and A = a₁a₂ are integer combinations of four products, split without
 error and summed with compensation (1.35 eps).
 
+### Typed values (`typed`)
+
+Values can carry their type — lower end, reference, upper end and which are open (§7) — and an
+operation is defined only for the pairs of types it belongs to; anything else is a `TypeError`.
+`Size` [0, ∞) holds the projective three-region form, `Real` (−∞, ∞) the swap form, `Circle` the quadrant
+form, `Sign` [−1, 0) ∪ (0, 1] the exponent or weight λ, and `Closed` [−1, 1] (both ends reached) the
+three-region form of a cosine or sine. +, −, ×, ÷ work within `Size`, within `Real`, × and ÷ within
+`Circle` (rotation) and × within `Sign`; the only silent conversion is the exact embedding `Size` →
+`Real`, and the difference of two `Size` values is a `Real`. Everything that changes the type is an
+explicit function: `log` (Size → Real), `exp` (Real → Size, never reaching 0), `real_abs`,
+`size_to_real`, `power` (Size ** Sign), `to_circle` (radians → Circle: the reduction modulo π/2 lives
+here), `arg`, `cos` and `sin` (Circle → Closed). So `cos` of a radian number is a type error until it
+passes `to_circle`, and a circle plus a real number is refused. The conversions do not divide (a pair
+(a, b) becomes (N, D) = (b, a)). `cos` and `sin` keep the distance to the nearer end at relative precision
+— cos(10⁻²⁰), which is 1 in float, holds 5·10⁻⁴¹ — within 2.7 eps against 3,000-bit arithmetic over
+1,900 angles (near 0, near kπ/2, up to 10³⁰⁰). In hardware the type would be a few tag bits, and a
+mismatched pair would give the “unknown” word instead of an error.
+
 ### Directions on the circle (`circle`)
 
 A direction θ = qπ/2 + α is kept as the quadrant q ∈ {0, 1, 2, 3} and a non-negative pair (cos α : sin α), α ∈ [0, π/2): each quadrant
@@ -739,6 +757,12 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    6 回の演算の連なりで 1.4 eps 以内、大小の誤り 0、|x| を射影の 3 領域の形で持つ版より約 10 倍速い
    （その版は x − 1 も相対精度で持ったが、それは 1 が基準の量の性質で triproj に任せる）。比は float の範囲のほぼ 2 乗まで（読み出しは float の範囲）。`tp_diff` はその 3 領域の形の差（対の成分は (v, w) の
    一次式なので D・A は 4 つの積の整数係数の和; 誤差なしに分けて補正つきで足す, 1.35 eps）。
+   **型つきの値** `typed`: 値と一緒に型（下限・基準・上限と開閉, 7）を持ち、型の組が定義されていない演算は TypeError。`Size`（[0, ∞), 射影の 3 領域の形）・
+   `Real`（入れ替えの形）・`Circle`（象限の形）・`Sign`（[−1, 0) ∪ (0, 1], 指数・重み）・`Closed`（[−1, 1] 両端に届く, cos・sin の出力）。+ − × ÷ は Size どうし・Real どうし、
+   × ÷ は Circle どうし（回転）、× は Sign どうしだけ。黙って変換するのはちょうど埋め込める Size → Real だけ（Size の差は Real）。型を変えるのは関数で明示:
+   `log`（Size → Real）・`exp`（Real → Size, 0 に届かない）・`real_abs`・`size_to_real`・`power`（Size ** Sign）・`to_circle`（ラジアン → 円: π/2 を法にする縮小はここ）・`arg`・
+   `cos`・`sin`（Circle → Closed）。ラジアンの数の cos は to_circle を通すまで型の誤り、円 + 実数も止める。変換は割り算なし。cos・sin は近い端までの距離も相対精度
+   （float で 1 になる cos(10⁻²⁰) も 5·10⁻⁴¹ を持つ; 3,000 ビットの計算と比べて 1,900 角度で 2.7 eps 以内）。回路なら型は数ビットの印で、合わない組は「不明」の語。
    **円の上の向き** `circle`: θ = qπ/2 + α を象限の番号 q と 0 以上の対 (cos α : sin α) で持つ（各象限は次の軸に届かない半開区間, 4 本で輪; 対は近い軸からの
    距離を相対精度で持つ = 3 領域の形の円版; 符号 2 つで 2² = 4 本）。`qd_mul` は番号の足し算と対の複素数の積で、実部 ≤ 0 なら次の象限へ繰り上がる
    （実部は誤差なしの積で, 軸のすぐそば 10⁻³⁰⁰ でも判定はちょうど・小さい成分は 0.5 eps 以内）。繰り上がりの候補は各 α が π/4 より小さいかだけで決まり、
