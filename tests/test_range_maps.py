@@ -802,6 +802,30 @@ def test_angle_reduction():
     assert torch.allclose(t.grad, -torch.sin(t.detach()) + torch.cos(t.detach()), atol=1e-9)
 
 
+def test_real_type():
+    """実数 = 符号 + |x| の射影の 3 領域の形: 和・差（打ち消しを tp_diff で誤差なしに）・積・比・大小・逆数・0 は 1 点。正確な分数と比べる。"""
+    from fractions import Fraction as Fr
+    R = np.random.default_rng(19); eps = np.finfo(float).eps; N = 1500
+    def exact(Z, k):
+        s, (u, v, r) = Z; t = Fr(int(r[k])) + Fr(float(u[k])) / Fr(float(v[k])); return int(s[k]) * (1 + t) / (1 - t)
+    x = R.choice([-1, 1], N) * np.concatenate([10.0 ** R.uniform(-300, 300, N // 2), R.uniform(0, 5, N - N // 2)])
+    y = np.where(R.random(N) < 0.4, -x * (1 + R.choice([-1, 1], N) * 10.0 ** R.uniform(-15, -1, N)),
+                 R.choice([-1, 1], N) * np.concatenate([10.0 ** R.uniform(-300, 300, N // 2), R.uniform(0, 5, N - N // 2)]))
+    x[:20] = 0.0; y[20:40] = -x[20:40]
+    X, Y = rm.re_of(x), rm.re_of(y)
+    for f, g in ((rm.re_add, lambda a, b: a + b), (rm.re_sub, lambda a, b: a - b), (rm.re_mul, lambda a, b: a * b), (rm.re_div, lambda a, b: a / b if b else 0)):
+        Z = f(X, Y)
+        for k in range(0, N, 2):
+            ex = g(exact(X, k), exact(Y, k)); got = exact(Z, k)
+            if ex == 0: assert got == 0 and Z[0][k] == 1, (f.__name__, k); continue
+            if Fr(1e-290) < abs(ex) < Fr(1e290): assert abs(got / ex - 1) <= 3 * eps, (f.__name__, k)
+    cmp = rm.re_compare(X, Y)
+    for k in range(N):
+        a, b = exact(X, k), exact(Y, k); assert ((a > b) - (a < b)) == cmp[k]
+    v = rm.re_value(rm.re_recip(rm.re_of(np.array([-4.0, 0.0, 0.5])))); assert v.tolist() == [-0.25, 0.0, 2.0]
+    assert rm.re_value(rm.re_neg(rm.re_of(np.array([0.0]))))[0] == 0 and rm.re_neg(rm.re_of(np.array([0.0])))[0][0] == 1   # 0 は 1 点（符号 +1）
+
+
 def test_scale_chart_start_and_pscale():
     """n^e: 始まり n = 0 はどの e ≠ 0 でもちょうど始まり（e < 0 は recip と同じ擬似逆）・e = 0 は 0⁰ = 1・対の上の実数のべきは遠い値も保つ。"""
     t = rm.t_of_n(np.array([0.0, 0.25, 4.0]))

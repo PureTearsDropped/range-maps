@@ -307,8 +307,9 @@ def _from_AB(xp, A, B, um, vm, hilo=None):
     else: hi, lo, near = hilo
     tot = A + B
     if near:                                                                             # 境目のそばがあったときだけ |u| ≤ v/2 に収める
-        half = tot / 2; hm = vm / 2
-        u = _f(xp, hi, -xp.minimum(2 * A, half), _f(xp, lo, xp.minimum(2 * B, half), xp.minimum(xp.maximum(um, -hm), hm)))
+        half = tot / 2; hm = vm / 2                                                   # はみ出したときだけ置き換える（minimum だと等しいとき勾配が半分ずつに分かれる）
+        cl = lambda x, h: _f(xp, x > h, h, x)
+        u = _f(xp, hi, -cl(2 * A, half), _f(xp, lo, cl(2 * B, half), _f(xp, um > hm, hm, _f(xp, um < -hm, -hm, um))))
     else:
         u = _f(xp, hi, -2 * A, _f(xp, lo, 2 * B, um))
     v = _f(xp, hi | lo, tot, vm)
@@ -389,6 +390,37 @@ def tp_add(X, Y):
     den_m = us * (vm_ - um_) + (vm_ + um_) * q1 + q1 * (vm_ - um_)
     i1, i2 = _range4(X), _range4(Y); mixed = _lookup(_ADD_MID, i1, i2) == 1
     return _from_AB(xp, A, B, _f(xp, mixed, num_m, num_b), _f(xp, mixed, den_m, den_b), _regions(X, Y, A, B, 'add'))
+
+
+def _lin_tp(xp, P):
+    """(u, v, r) → w と、対 a・b の (v, w) の係数（a = a_v·v + a_w·w, b = b_v·v + b_w·w; w は真ん中なら u, 端なら |u|; 係数は 0・±1・2）。
+         始まり (2v − w, w)・真ん中 (v − u, v + u)・終わり (w, 2v − w)"""
+    u, v, r = P; w = _f(xp, r == 0, u, xp.abs(u)); one = xp.ones_like(u); z = xp.zeros_like(u)
+    av = _f(xp, r == -1, 2 * one, _f(xp, r == 0, one, z)); aw = _f(xp, r == 1, one, -one)
+    bv = _f(xp, r == 1, 2 * one, _f(xp, r == 0, one, z)); bw = _f(xp, r == -1, one, _f(xp, r == 0, one, -one))
+    return w, av, aw, bv, bw
+
+
+def tp_diff(X, Y):
+    """n₁ − n₂ → (符号 −1・0・1, |n₁ − n₂| の射影の 3 領域の形)。対の成分は (v, w) の一次式なので、D = b₁a₂ − b₂a₁ と A = a₁a₂ は
+    4 つの積 v₁v₂・v₁w₂・w₁v₂・w₁w₂ の整数係数の和（回路 tri64 と同じ形）: 各積を誤差なしに分け（Dekker）、係数は 2 のべきなので丸めず、補正つきで足す。
+    倍率は積と同じく二つの数をまとめて決める（_joint: 小さい成分どうしの積がアンダーフローしない）。結果の領域も |D| と 3A を同じ項で比べ、
+    真ん中は (|D| − A, |D| + A) を同じ項で。割り算なし（tri_diff の射影版）。"""
+    X, Y = _joint(_prep(X), _prep(Y))
+    xp = _xp(X[0]); w1, av1, aw1, bv1, bw1 = _lin_tp(xp, X); w2, av2, aw2, bv2, bw2 = _lin_tp(xp, Y); v1, v2 = X[1], Y[1]
+    prods = [_B._two_prod(v1, v2), _B._two_prod(v1, w2), _B._two_prod(w1, v2), _B._two_prod(w1, w2)]
+    def terms(p, q):                                                                  # (p_v v₁ + p_w w₁)(q_v v₂ + q_w w₂) の項
+        (pv, pw), (qv, qw) = p, q; cs = [pv * qv, pv * qw, pw * qv, pw * qw]
+        return [c * h for c, (h, e) in zip(cs, prods)] + [c * e for c, (h, e) in zip(cs, prods)]
+    Dt = terms((bv1, bw1), (av2, aw2)) + [-x for x in terms((av1, aw1), (bv2, bw2))]
+    At = terms((av1, aw1), (av2, aw2))
+    D = _B._sum_c(Dt); A = _B._sum_c(At); sg = xp.sign(D); Dabs = [sg * x for x in Dt]
+    hi = _B._sum_c(Dabs + [-3 * x for x in At]) >= 0
+    lo = _B._sum_c(At + [-3 * x for x in Dabs]) >= 0
+    B = xp.abs(D); um = _B._sum_c(Dabs + [-x for x in At]); vm = B + A
+    u, v, r = _from_AB(xp, A, B, um, vm, (hi & ~lo, lo, True))
+    sgn = sg.to(xp.int8) if xp.__name__ == 'torch' else sg.astype(np.int8)
+    return sgn, (u, v, r)
 
 
 def tp_recip(P):
