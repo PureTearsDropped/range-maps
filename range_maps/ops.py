@@ -78,7 +78,9 @@ def boxplus(t1, t2):
     # それ以外: 分子 1 + t₁ + t₂ − 3t₁t₂ は結果が基準に近いと打ち消す → 積を誤差なしに分け、3 = 1 + 2 として補正つきで足す
     p, e = _B._two_prod(t1, t2); one = xp.ones_like(t1 * t2)
     num = _B._sum_c([one, t1 + 0 * t2, t2 + 0 * t1, -p, -2 * p, -e, -2 * e])
-    return _below(xp.where(near, (s - q) / (s + q), num / (3 - t1 - t2 - t1 * t2)))
+    out = xp.where(near, (s - q) / (s + q), num / (3 - t1 - t2 - t1 * t2))
+    out = xp.where(t1 == -1, t2 + 0 * t1, xp.where(t2 == -1, t1 + 0 * t2, out))         # 0 は和の単位元: −1 ⊞ t = t をちょうど（補正つきの式は分母の丸めで 1 ulp ずれた）
+    return _below(out)
 
 
 def tpow(t, k):

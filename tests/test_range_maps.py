@@ -1378,6 +1378,72 @@ def test_t_form_last_step_reads_as_beyond():
         assert np.all(np.isfinite(np.asarray(dirn, float))) and np.all(np.isfinite(np.asarray(size, float))), (dt, size, dirn)
 
 
+def test_truth_types_against_observation():
+    """真偽値の型（docs §7）を観察の列の意味と照合: 反証型 A =「すべてが満たす」（反例で偽が確定）・確証型 B =「どれかが満たす」（例で真が確定）。
+    k 個見たときの値は、確定なら t = −1・まだなら n = k + 1。ランダムな式（¬ ∧ ∨ ⇒）で
+    ① 数が届く端に届く ⇔ 観察で確定（まだの原子をどう決めても答えが同じ）が各段で一致
+    ② 型がつく式は意味でもその型（反証型なら本当に偽のとき必ず確定・確証型なら本当に真のとき必ず確定）= 型は安全側
+    ③ 分配は片側だけ（⊕ が ⊞ の上で）・¬¬P = P・届く端は ⊕ で吸い込み ⊞ でちょうど単位元・開いた端には届かない。"""
+    import itertools, random
+    rng = random.Random(1); L = 8; KIND = ['R', 'R', 'V', 'V']
+    def gen(d):
+        if d == 0 or rng.random() < 0.3: return ('atom', rng.randrange(4))
+        op = rng.choice(['not', 'and', 'or', 'imp'])
+        return ('not', gen(d - 1)) if op == 'not' else (op, gen(d - 1), gen(d - 1))
+    def ev(f, a):
+        if f[0] == 'atom': return a[f[1]]
+        if f[0] == 'not': return not ev(f[1], a)
+        x, y = ev(f[1], a), ev(f[2], a); return {'and': x and y, 'or': x or y, 'imp': (not x) or y}[f[0]]
+    def ty(f, T):
+        if f[0] == 'atom': return T[f[1]]
+        if f[0] == 'not': return ~ty(f[1], T)
+        x, y = ty(f[1], T), ty(f[2], T); return x & y if f[0] == 'and' else (x | y if f[0] == 'or' else rm.implies(x, y))
+    def state(pos, k):
+        T, known = [], []
+        for i, p in enumerate(pos):
+            hit = p is not None and p < k; t = np.array([-1.0 if hit else k / (k + 2.0)])
+            T.append(rm.Refutable(t) if KIND[i] == 'R' else rm.Verifiable(t)); known.append((KIND[i] == 'V') if hit else None)
+        return T, known
+    def settled(f, known):
+        free = [i for i, v in enumerate(known) if v is None]; vals = set()
+        for bits in itertools.product([False, True], repeat=len(free)):
+            a = list(known)
+            for i, b in zip(free, bits): a[i] = b
+            vals.add(ev(f, a))
+        return vals.pop() if len(vals) == 1 else None
+    S = []
+    for _ in range(120):
+        pos = [rng.randrange(L) if rng.random() < 0.5 else None for _ in range(4)]
+        S.append((pos, [(p is None) if KIND[i] == 'R' else (p is not None) for i, p in enumerate(pos)]))
+    typed_n = 0
+    for f in [gen(3) for _ in range(500)]:
+        try: v0 = ty(f, state(S[0][0], 0)[0])
+        except TypeError: continue
+        typed_n += 1
+        for pos, truth in S:
+            for k in range(L + 1):
+                T, known = state(pos, k); v = ty(f, T); s = settled(f, known)
+                assert bool(v.reached()[0]) == (s is (v.kind == 'Verifiable')), (f, k, s)
+            fin = settled(f, state(pos, L)[1]); actual = ev(f, truth)
+            if v0.kind == 'Refutable': assert actual or fin is False, f
+            else: assert (not actual) or fin is True, f
+    assert typed_n > 50
+    R = np.random.default_rng(0); N = 20000
+    def r(): return np.concatenate([R.uniform(-1, 1, N - 50), -np.ones(50), [np.nextafter(1.0, 0.0)] * 50])
+    for K, onside in ((rm.Refutable, 'and'), (rm.Verifiable, 'or')):
+        P, Q, W = K(r()), K(r()), K(r()); e = K(-np.ones(3 * N // 3 if False else len(P.t)))
+        good = (P & (Q | W)).t - ((P & Q) | (P & W)).t if onside == 'and' else (P | (Q & W)).t - ((P | Q) & (P | W)).t
+        other = (P | (Q & W)).t - ((P | Q) & (P | W)).t if onside == 'and' else (P & (Q | W)).t - ((P & Q) | (P & W)).t
+        assert np.max(np.abs(good)) < 1e-12 and np.max(np.abs(other)) > 0.5, K
+        assert np.array_equal((~~P).t, P.t) and (~P).kind != P.kind
+        absorb, unit = ((e & Q), (e | Q)) if onside == 'and' else ((e | Q), (e & Q))
+        assert np.all(absorb.t == -1) and np.array_equal(unit.t, Q.t), K
+        assert all(np.all(x.t < 1) for x in (P & Q, P | Q))
+    for bad in (lambda: rm.Refutable(np.zeros(1)) & rm.Verifiable(np.zeros(1)), lambda: rm.implies(rm.Refutable(np.zeros(1)), rm.Refutable(np.zeros(1)))):
+        try: bad(); raise AssertionError('型の誤りにならない')
+        except TypeError: pass
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

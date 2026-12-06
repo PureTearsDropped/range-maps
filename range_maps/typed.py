@@ -225,3 +225,49 @@ def to_float_xy(v):
     （片方だけだと θ と −θ の区別が消え、±1 のそばでは角度のずれが値に埋もれる）。"""
     if not isinstance(v, Circle): raise TypeError('to_float_xy は Circle だけ')
     return _ci.qd_xy(v.Q)
+
+
+# ---------------------------------------------------------------- 真偽値の型（docs §7）
+from .ops import oplus as _oplus, boxplus as _boxplus
+
+
+class _Truth(_Typed):
+    """真偽値の型: 自分の届く端を座標の始まり t = −1 に置く（反証型では偽、確証型では真）。t → 1 は開いた端（届かない）、t = 0 は基準（どちらとも言えない）。
+    届く端を吸い込む ⊕（n の積）と、届く端が単位元の ⊞（n の和）を、型ごとに AND・OR に割り当てる。否定は座標をそのままに型の印だけ入れ替える。"""
+    absorb = ''                                                                        # ⊕ がどちらの演算か（'and' か 'or'）
+
+    def __init__(self, t): self.t = t
+
+    def value(self): return self.t
+
+    def _same(self, o, op):
+        if not isinstance(o, _Truth) or o.kind != self.kind:
+            raise TypeError(f'{self.kind} {op} {getattr(o, "kind", type(o).__name__)}: 反証型と確証型を混ぜた結果はどちらの型にもならない（片方の端が開いている保証がない; docs §7.3）')
+
+    def __and__(self, o):
+        self._same(o, '∧'); return type(self)((_oplus if self.absorb == 'and' else _boxplus)(self.t, o.t))
+
+    def __or__(self, o):
+        self._same(o, '∨'); return type(self)((_oplus if self.absorb == 'or' else _boxplus)(self.t, o.t))
+
+    def __invert__(self):
+        return (Verifiable if isinstance(self, Refutable) else Refutable)(self.t)
+
+    def reached(self):
+        """届く端に届いたか（反証型なら偽が確定, 確証型なら真が確定）。"""
+        return self.t == -1
+
+
+class Refutable(_Truth):
+    """反証型 [偽, 真): 偽に届く（t = −1）、真は開いた端。全称の命題（反例一つで偽が確定）。AND = ⊕（偽を吸い込む）・OR = ⊞（偽が単位元）。"""
+    kind = 'Refutable'; absorb = 'and'
+
+
+class Verifiable(_Truth):
+    """確証型 (偽, 真]: 真に届く（t = −1）、偽は開いた端。存在の命題（例一つで真が確定）。OR = ⊕（真を吸い込む）・AND = ⊞（真が単位元）。"""
+    kind = 'Verifiable'; absorb = 'or'
+
+
+def implies(p, q):
+    """P ⇒ Q = ¬P ∨ Q。¬P と Q が同じ型のときだけ（反証型 ⇒ 確証型 は確証型・確証型 ⇒ 反証型 は反証型; 同じ型どうしの含意は型の誤り）。"""
+    return (~p) | q
