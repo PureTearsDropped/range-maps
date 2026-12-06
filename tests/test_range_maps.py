@@ -678,6 +678,44 @@ def test_signed_precision_and_smooth():
 
 
 
+def test_circle_quadrants():
+    """円の上の向き = 象限の番号と 0 以上の対: 回転 = 角度の足し算・半開区間の軸・逆向き・軸のすぐそばでも相対精度・複素数の exp と log。"""
+    import math
+    R = np.random.default_rng(17); eps = np.finfo(float).eps
+    a, b = R.uniform(-10, 10, (2, 5000))
+    Q = rm.qd_mul(rm.qd_of_angle(a), rm.qd_of_angle(b)); d = (rm.qd_angle(Q) - (a + b)) % (2 * math.pi)
+    assert np.all(np.minimum(d, 2 * math.pi - d) < 1e-13) and np.all(Q[1][..., 0] > 0) and np.all(Q[1][..., 1] >= 0)
+    q, P = rm.qd_of_xy(np.array([1.0, 0, -1, 0, 0]), np.array([0.0, 1, 0, -1, 0]))                 # 軸は次の象限の始まり・0 は (0, (1, 0))
+    assert q.tolist() == [0, 1, 2, 3, 0] and np.all(P[:, 1] == 0)
+    x, y = R.normal(size=(2, 1000)); X, Y = rm.qd_xy(rm.qd_of_xy(x, y)); r = np.hypot(x, y)
+    assert np.allclose(X, x / r) and np.allclose(Y, y / r)
+    d = (rm.qd_angle(rm.qd_inv(rm.qd_of_angle(a))) + a) % (2 * math.pi); assert np.all(np.minimum(d, 2 * math.pi - d) < 1e-13)
+    assert np.allclose(rm.qd_t(rm.qd_of_angle(a)), np.tan(a % (math.pi / 2) - math.pi / 4))
+    N = 2000; d1 = 10.0 ** R.uniform(-300, -1, N)                                                 # 軸のすぐそば: (d₁ : 1)·(1 : d₂), 和の軸からの距離 ≈ d₁ − d₂
+    d2 = np.where(R.random(N) < 0.5, d1 * (1 + R.choice([-1, 1], N) * 10.0 ** R.uniform(-15, -1, N)), 10.0 ** R.uniform(-300, -1, N))
+    q0 = np.zeros(N, np.int8); q, P = rm.qd_mul((q0, np.stack([d1, np.ones(N)], -1)), (q0, np.stack([np.ones(N), d2], -1)))
+    assert np.array_equal(q == 1, d1 <= d2)                                                       # 繰り上がりの判定はちょうど
+    from fractions import Fraction as Fr
+    for k in range(0, N, 7):
+        ex = Fr(float(d1[k])) - Fr(float(d2[k])); im = 1 + Fr(float(d1[k])) * Fr(float(d2[k]))
+        if ex == 0: continue
+        want = (-ex / im) if ex < 0 else (ex / im)
+        got = Fr(float(P[k, 1])) / Fr(float(P[k, 0])) if ex < 0 else Fr(float(P[k, 0])) / Fr(float(P[k, 1]))
+        assert abs(float(got / want) - 1) <= 2 * eps, k                                         # 軸からの距離の比を相対精度で
+    z = R.normal(size=500) + 3j * R.normal(size=500)
+    Pz, Qz = rm.qd_cexp(z.real, z.imag); X, Y = rm.qd_xy(Qz)
+    assert np.allclose(Pz[..., 1] / Pz[..., 0] * (X + 1j * Y), np.exp(z))
+    re, th = rm.qd_clog(rm.pair_of_n(np.abs(z)), rm.qd_of_xy(z.real, z.imag))
+    assert np.allclose(re, np.log(np.abs(z))) and np.allclose(np.exp(1j * th), z / np.abs(z))
+    try:
+        import torch
+    except ImportError:
+        return
+    at, bt = torch.tensor(a[:100]), torch.tensor(b[:100])
+    Qt = rm.qd_mul(rm.qd_of_angle(at), rm.qd_of_angle(bt))
+    assert np.allclose(rm.qd_angle(Qt).numpy(), rm.qd_angle(rm.qd_mul(rm.qd_of_angle(a[:100]), rm.qd_of_angle(b[:100]))))
+
+
 def test_scale_chart_start_and_pscale():
     """n^e: 始まり n = 0 はどの e ≠ 0 でもちょうど始まり（e < 0 は recip と同じ擬似逆）・e = 0 は 0⁰ = 1・対の上の実数のべきは遠い値も保つ。"""
     t = rm.t_of_n(np.array([0.0, 0.25, 4.0]))

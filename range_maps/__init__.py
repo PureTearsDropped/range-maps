@@ -10,10 +10,11 @@
         signed   符号つき基底の真偽値ベクトル（多元数の積を持ち [−1, 1) の箱から出ない半環代数, 大きさ = 総量と向き = 配分に分かれる）
         tri      3 領域の形（三つの点のうち最も近い点からの距離 ＋ 領域の印; 始まり・基準・終わりの近くすべてで相対精度）
         triproj  射影化した 3 領域の形 t = r + u/v（3 領域の精度のまま演算に割り算を使わない）
+        circle   円の上の向き = 象限の番号と象限の中の 0 以上の対（回転は繰り上がりつきの 4 つの積; 複素数の exp・log を大きさと向きに分けて）
         polar / quad   複素数・分解型・二次代数の極形式の行
   道具  choose（行の選び方・端の推定）, relators（自己関係・共役・はみ出し）
 """
-from . import rows, charts, ops, hyper, proj, calculus, signed, tri, triproj, polar, quad, choose, relators
+from . import rows, charts, ops, hyper, proj, calculus, signed, tri, triproj, circle, polar, quad, choose, relators
 from .rows import RangeMap, RealLine, NonNegative, Probability, Interval, EmpiricalCDF, TailCDF, gpd_pwm
 from .charts import (Chart, Tanh, HalfAngle, Cayley, Arctan, Napier, NapierG, convert, LOG2,
                      g_of_logn, logn_of_g, dg_dlogn)
@@ -26,6 +27,7 @@ from .signed import signed_table, table_of, table_tensor, table_signed, table_la
 from .tri import (tri_of_t, t_of_tri, tri_of_n, n_of_tri, tri_of_logn, logn_of_tri, tri_of_pair, pair_of_tri,
                   tri_mul, tri_div, tri_add, tri_parallel, tri_pow, tri_recip)
 from .triproj import tp_of_tri, tri_of_tp, t_of_tp, tp_of_t, tp_of_n, tp_mul, tp_add, tp_recip, tp_div, tp_parallel, tp_pow
+from .circle import qd_of_xy, qd_of_angle, qd_angle, qd_xy, qd_t, qd_mul, qd_inv, qd_cexp, qd_clog
 from .calculus import log_deriv_t, product_integral_t, log_deriv, ordered_exp
 from .polar import PolarMap, SplitPolarMap, split_mul
 from .quad import QuadPolarMap

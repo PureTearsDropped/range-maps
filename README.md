@@ -432,6 +432,19 @@ two, and the sixteen terms are summed exactly (Shewchuk's grow-expansion) to rea
 unchanged; the values move by at most one or two units at such boundaries (the same point written in
 the neighbouring region's form, or |u| held at v/2).
 
+### Directions on the circle (`circle`)
+
+A direction θ = qπ/2 + α is kept as the quadrant q ∈ {0, 1, 2, 3} and a non-negative pair (cos α : sin α), α ∈ [0, π/2): each quadrant
+is a half-open copy (it reaches its starting axis, not the next one), the four tile the circle, and the pair keeps the distance to
+whichever axis is near at relative precision — the circle's version of the three-region form (two signs give 2² = 4 copies; see
+`docs/types_and_operations.md` §0, §5). `qd_mul` rotates: quadrant numbers add mod 4 and the pairs multiply as complex numbers; a real
+part ≤ 0 carries into the next quadrant. The real part is formed with error-free products, so right next to an axis (down to 10⁻³⁰⁰)
+the carry is decided exactly and the small component stays within 0.5 eps. The carry candidates depend only on whether each α is below
+π/4 — the same shape as the region candidates of the three-region product; the circle's rotation (v′ = v₁v₂ − u₁u₂) and ⊕
+(v′ = v₁v₂ + u₁u₂) are the same four products with one sign changed. `qd_of_angle`, `qd_of_xy`, `qd_angle`, `qd_xy`, `qd_inv` and
+`qd_t` (the t inside a quadrant, tan(α − π/4)) convert; `qd_cexp` and `qd_clog` split the complex exp and log into the size (a pair,
+§4 of the document) and the direction. The direction of 0 is (0, (1 : 0)) (arg 0 = 0).
+
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
 
 - `PolarMap(row, chart)` maps z = r·e^{iθ} to chart(row(r))·e^{iθ}: the magnitude is mapped, the
@@ -625,6 +638,11 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    積の前に二つの数の倍率をまとめて決める（積はどれも X の成分 × Y の成分なので合計だけが効く）: 小さい成分どうしの積がアンダーフローしない所まで上げ、v₁v₂ ≤ 2^(maxexp − 3) は守る（対は a + b = 2v・|u| ≤ v/2 なので、どの積と和も 6.75v₁v₂ 以下）。同じ値を違う倍率で表した数を掛けても結果が同じになり、float の範囲よりずっと小さい距離（u は正規数・v が大きい）も保てる。
    保証する範囲: u が正規数で v₁v₂ ≤ 2^(maxexp − 3) のとき誤差は eps の数倍以内。いちばん端（u が最小の非正規数で有効なビットが 1〜数個・v が範囲の上限近く）では、結果が表せても v₁v₂ を範囲に収めるため縮めた分のビットを失うことがある（IEEE の非正規数と同じく、もともと相対精度の少ない帯）。
    1000 桁の計算と比べ、どの領域の組でも入力と結果の丸めで避けられない誤差より小さい（float32・float64）。
+   **円の上の向き** `circle`: θ = qπ/2 + α を象限の番号 q と 0 以上の対 (cos α : sin α) で持つ（各象限は次の軸に届かない半開区間, 4 本で輪; 対は近い軸からの
+   距離を相対精度で持つ = 3 領域の形の円版; 符号 2 つで 2² = 4 本）。`qd_mul` は番号の足し算と対の複素数の積で、実部 ≤ 0 なら次の象限へ繰り上がる
+   （実部は誤差なしの積で, 軸のすぐそば 10⁻³⁰⁰ でも判定はちょうど・小さい成分は 0.5 eps 以内）。繰り上がりの候補は各 α が π/4 より小さいかだけで決まり、
+   3 領域の積の候補と同じ形（円の回転と ⊕ は u₁u₂ の符号だけ違う 4 つの積）。`qd_of_angle`・`qd_of_xy`・`qd_angle`・`qd_xy`・`qd_inv`・`qd_t`、
+   複素数の exp・log は大きさ（対）と向きに分けて `qd_cexp`・`qd_clog`。0 の向きは (0, (1 : 0))（arg 0 = 0）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮 `scale_chart`（n^e; 負は逆数の向き。始まり 0 はどの e ≠ 0 でも始まりのまま = `recip` と同じ擬似逆、0⁰ = 1; 対の上の実数のべきは `pscale`）、はみ出し `exceed`。
