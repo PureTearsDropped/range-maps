@@ -10,7 +10,7 @@
         signed   符号つき基底の真偽値ベクトル（多元数の積を持ち [−1, 1) の箱から出ない半環代数, 大きさ = 総量と向き = 配分に分かれる）
         tri      3 領域の形（三つの点のうち最も近い点からの距離 ＋ 領域の印; 始まり・基準・終わりの近くすべてで相対精度）
         triproj  射影化した 3 領域の形 t = r + u/v（3 領域の精度のまま演算に割り算を使わない）
-        real     実数 = 符号 + |x| の射影の 3 領域の形（和・差は打ち消しを誤差なしに; 0・±1・±∞ のそばで相対精度）
+        real     実数 = 符号 + 入れ替えの印 + 0 以上の対（|x| < 1 は p/q・|x| ≥ 1 は q/p; 和・差は打ち消しを誤差なしに; 0 と ±∞ のそばで相対精度）
         typed    型つきの値（Size・Real・Circle・Sign）: 型の組が定義されていない演算は型の誤り、型を変えるのは関数で明示（log・exp・to_circle…）、float は表示用の出口だけ
         special  特殊関数を値域の領域ごとの式で（erf・log Γ・Γ・1/Γ; 出力は 3 領域の形）
         circle   円の上の向き = 象限の番号と象限の中の 0 以上の対（回転は繰り上がりつきの 4 つの積; 複素数の exp・log を大きさと向きに分けて）
@@ -41,4 +41,4 @@ from .choose import tail_shape, find_valley, suggest
 from .relators import selfnorm_exponents, selfnorm_relation, translate, exceed
 from .relators import scale as scale_chart
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"

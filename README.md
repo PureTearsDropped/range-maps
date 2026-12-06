@@ -605,7 +605,7 @@ of the same n are multiplied, do leave the set.
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 44 checks (incl. float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
+python tests/test_range_maps.py   # 57 checks (incl. float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -630,6 +630,19 @@ tanh(k·atanh t) everywhere, pair sums and powers scaled before products, cancel
 the formulas (ratios of the same end, sums landing near the reference) with error-free products and
 Sum3-like compensated addition, subnormals and float16 handled, and the two operands' scales set
 together.
+1.3.0 adds real numbers as a sign, a swap flag and a non-negative pair (`real`: |x| = p/q inside the
+unit interval and q/p outside, so values near 0 and near ±∞ keep relative precision), directions on
+the circle as a quadrant number and a pair (`circle`: rotations, and complex exp/log split into size
+and direction), special functions written per region (`special`: erf, log Γ, Γ, 1/Γ), operations that
+keep precision per region (`tri_diff`, `tri_scale`, `sv_sign_abs`, `sv_compare`, `sv_log`, `sv_exp`,
+angle reduction), and typed values (`typed`: `Size`, `Real`, `Circle`, `Sign`, and the truth-value
+types `Refutable` [false, true) and `Verifiable` [true, false) with `implies`; operations on pairs of
+types that are not defined raise a type error). `docs/types_and_operations.md` describes the types
+(lower end, reference, upper end and which of them is open) and the operations on them, including
+the logic section (§7). Output values beyond the float range read as ±∞ and underflow as ±0; the last
+value before the never-reached end reads as ∞. Fixes: gradients through `torch.ldexp` (zero in torch
+2.11) and through clamping at a boundary, NaN in sums of large reals, an overflow when renormalising
+the smallest subnormals on the circle.
 
 To cite, see [CITATION.cff](CITATION.cff): DOI [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182) for all versions (always the latest), [10.5281/zenodo.24863383](https://doi.org/10.5281/zenodo.24863383) for 1.2.0, [10.5281/zenodo.24858738](https://doi.org/10.5281/zenodo.24858738) for 1.1.0, [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183) for 1.0.0.
 
@@ -794,7 +807,7 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    |λ| ≤ 1 は |log n| を広げず、λ → 0（λ で割って）が log = 有限の根では届かない極限。指数の和（同じ n のべきの積）は集まりから出る。詳しくは `docs/types_and_operations.md`。
 
 1.0.0 が最初の公開版です。0.8.0 でこの流れに沿って整理し（`faces`・`targets`・`direction` と行の f・g を廃止、`Positive` は 0 を始まりとする `NonNegative` に）、
-1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。1.1.0 で並列の和・演算の真偽値としての読み・符号つき基底の真偽値ベクトル（`signed`: ケイリー＝ディクソン・任意の群やループ・学習する構造定数・負の係数の実代数の積を箱の中で, 大きさと向きを分けた形の積, 表の法則, 滑らかな符号の分け方）を足しました。1.2.0 で 3 領域の形（`tri`: 始まり・基準・終わりのうち最も近い点からの符号つきのずれ, 三つの点すべての近くで相対精度）とその射影版（`triproj`: t = r + u/v, 演算に割り算を使わない）を足し、精度の修正（べきを全域 tanh(k·atanh t) に・対の和とべきを縮めてから・同じ端どうしの比や基準に近い和の打ち消しを式の中で済ませ誤差なしの積と Sum3 相当の補正つきの和で・非正規数と float16・二つの数の倍率をまとめて決める）を入れました。引用は [CITATION.cff](CITATION.cff) を見てください（全部の版の DOI: [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182)、1.2.0 の DOI: [10.5281/zenodo.24863383](https://doi.org/10.5281/zenodo.24863383)、1.1.0 の DOI: [10.5281/zenodo.24858738](https://doi.org/10.5281/zenodo.24858738)、1.0.0 の DOI: [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183)）。
+1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。1.1.0 で並列の和・演算の真偽値としての読み・符号つき基底の真偽値ベクトル（`signed`: ケイリー＝ディクソン・任意の群やループ・学習する構造定数・負の係数の実代数の積を箱の中で, 大きさと向きを分けた形の積, 表の法則, 滑らかな符号の分け方）を足しました。1.2.0 で 3 領域の形（`tri`: 始まり・基準・終わりのうち最も近い点からの符号つきのずれ, 三つの点すべての近くで相対精度）とその射影版（`triproj`: t = r + u/v, 演算に割り算を使わない）を足し、精度の修正（べきを全域 tanh(k·atanh t) に・対の和とべきを縮めてから・同じ端どうしの比や基準に近い和の打ち消しを式の中で済ませ誤差なしの積と Sum3 相当の補正つきの和で・非正規数と float16・二つの数の倍率をまとめて決める）を入れました。1.3.0 で実数（`real`: 符号・入れ替えの印・0 以上の対, 0 と ±∞ のそばで相対精度）・円の上の向き（`circle`: 象限の番号と対, 複素数の exp・log を大きさと向きに分けて）・領域ごとの式の特殊関数（`special`: erf・log Γ・Γ・1/Γ）・領域ごとに精度の出る演算（`tri_diff`・`tri_scale`・`sv_sign_abs`・`sv_compare`・`sv_log`・`sv_exp`・角度の縮小）・型つきの値（`typed`: `Size`・`Real`・`Circle`・`Sign` と真偽値の型 `Refutable` [偽, 真)・`Verifiable` [真, 偽)・`implies`; 定義されていない型の組の演算は型の誤り）を足し、型と演算の整理 `docs/types_and_operations.md`（論理は §7）を入れました。float の範囲を超える出力は ±∞・下にこぼれたら ±0、届かない終わりの一つ手前は ∞ と読みます。修正: `torch.ldexp` を通る勾配（torch 2.11 で 0 になっていた）・境目ちょうどでの勾配・大きな実数の和の NaN・円の上で最小の非正規数を割り直すときのあふれ。引用は [CITATION.cff](CITATION.cff) を見てください（全部の版の DOI: [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182)、1.2.0 の DOI: [10.5281/zenodo.24863383](https://doi.org/10.5281/zenodo.24863383)、1.1.0 の DOI: [10.5281/zenodo.24858738](https://doi.org/10.5281/zenodo.24858738)、1.0.0 の DOI: [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183)）。
 
 ## License
 
