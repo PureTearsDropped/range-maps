@@ -401,6 +401,22 @@ representable, because the operands must be scaled down to keep v₁v₂ in rang
 this band already carries little relative precision. Measured against 1000-digit arithmetic the error stays below the error that rounding
 the inputs and the result already causes, in every pair of regions, in float32 and float64.
 
+The operations are organised by the pair of input ranges, the four quarters of t: start [−1, −½],
+negative middle (−½, 0), positive middle [0, ½) and end [½, 1) (the region r and the sign of u).
+For each pair a 4 × 4 table (`_MUL_MID`, `_ADD_MID`) picks the formula for a middle result (opposite
+ends for the product, start plus middle for the sum), and another (`_MUL_OUT`, `_ADD_OUT`) lists the
+regions (start, middle, end) the result can fall in: of the 64 combinations of the four operations
+and the input pair, 36 have one possible region, 24 have two neighbouring ones, and only the products of
+opposite ends (equivalently, ratios of the same end) can land in any of the three. The region of the result is always the mathematically correct one: comparing the
+rounded A and B is right whenever their difference exceeds the rounding bound; only within a few units
+of a boundary can the roundings point the same way (A rounded up and 3B rounded down) and cancel the gap.
+There, and only there, the table settles single-candidate cases, and otherwise the decision B − 3A
+(A − 3B) is written as integer coefficients on the four products v₁v₂, v₁u₂, u₁v₂, u₁u₂ (as in a hardware
+implementation), each product is split without error (Dekker), the coefficients are applied as powers of
+two, and the sixteen terms are summed exactly (Shewchuk's grow-expansion) to read the sign. The speed is
+unchanged; the values move by at most one or two units at such boundaries (the same point written in
+the neighbouring region's form, or |u| held at v/2).
+
 ## 5. Complex, split-complex and quadratic algebras (`polar`, `quad`)
 
 - `PolarMap(row, chart)` maps z = r·e^{iθ} to chart(row(r))·e^{iθ}: the magnitude is mapped, the
@@ -550,6 +566,7 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    対は共通因子 1/v を払った (|u|, 2v − |u|)・(v − u, v + u)、結果の領域は B と 3A の比較だけで決める。`tp_mul`・`tp_add`・`tp_div`・`tp_parallel`・`tp_pow`（2 進のべき乗）・
    `tp_recip`（(u, v, r) → (−u, v, −r)）は積・和・比較・指数のずらしだけで、割り算は読み出し（`tri_of_tp`・`t_of_tp`）の 1 回だけ。v を縮めるのは 2¹⁶ を超えたときだけ（非正規数の u を右にずらすと丸まるため）。
    打ち消しの起きる所（反対の端どうしの積 = 同じ端どうしの比、真ん中の ⊕）は展開して差を式の中で取り（B − A = 2(v_終わり·e_始まり − v_始まり·e_終わり)）、積は Dekker の方法で誤差なしに分ける。
+   演算は入力の範囲（t の 4 つの区切り: 始まり [−1, −½]・真ん中の負 (−½, 0)・真ん中の正 [0, ½)・終わり [½, 1)）の組み合わせで分ける: 4 × 4 の表で真ん中の結果の式を選び、出力が入りうる領域も表にした（4 演算 × 組み合わせの 64 通りのうち、出力の領域（始まり・真ん中・終わり）の候補が一つは 36・隣り合う二つは 24・三つ全部は反対の端どうしの積（= 同じ端どうしの比）の 4 通りだけ）。結果の領域はいつも数学的に正しい: 丸めた A・B の差が丸めの上限より大きければ比較が正しく、境目から数単位以内（A を上・3B を下に丸めると差が消える）だけ、候補が一つなら表で、二つ以上なら判定式 B − 3A（A − 3B）を 4 つの積 v₁v₂・v₁u₂・u₁v₂・u₁u₂ の整数係数の和に書き（回路と同じ）、積を誤差なしに分け（Dekker）、係数は 2 のべきで、16 項を誤差なしに足し重ねて（Shewchuk の grow-expansion）符号を読む。速さは変わらず、値が動くのは境目で 1〜2 単位まで（隣の領域の形で同じ点を書く・|u| を v/2 に収める）。
    和の結果が基準に近いときも同じ: 分子 1 + t₁ + t₂ − 3t₁t₂（`ops.boxplus`・3 領域の和も）と、始まり側＋真ん中の s₁ + 4s₂ − 3s₁s₂ を、誤差なしの積と補正つきの和で（Sum3 相当: 誤差を集める足し算の丸めも拾う; 項が 10⁹ で結果が 0.07 のような強い打ち消しでも精度が残る; 加減算だけ）。
    float の限界では: 対の小さいほうが非正規数の数は、積の前に 2 のべきで大きくする（両端の最小の非正規数どうしの積も正しく）、縮めるのは数が非正規数に落ちない所まで（v が指数の範囲の半分を超えるときを除く）、誤差なしの積の分割定数と上限は型から（float16 も）。
    積の前に二つの数の倍率をまとめて決める（積はどれも X の成分 × Y の成分なので合計だけが効く）: 小さい成分どうしの積がアンダーフローしない所まで上げ、v₁v₂ ≤ 2^(maxexp − 3) は守る（対は a + b = 2v・|u| ≤ v/2 なので、どの積と和も 6.75v₁v₂ 以下）。同じ値を違う倍率で表した数を掛けても結果が同じになり、float の範囲よりずっと小さい距離（u は正規数・v が大きい）も保てる。

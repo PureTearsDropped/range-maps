@@ -141,6 +141,144 @@ def tp_of_n(n):
     return _f(xp, fin, u, -_tiny(xp, u) * one), v, r
 
 
+# ---------------------------------------------------------------- 入力の範囲の組み合わせで演算を分ける
+# 入力の範囲は t の 4 つの区切り（= 領域 r と u の符号）:
+#   0 = 始まり [−1, −½]（n ≤ ⅓）、1 = 真ん中の負 (−½, 0)、2 = 真ん中の正 [0, ½)、3 = 終わり [½, 1)（n ≥ 3）
+# 組み合わせごとに、真ん中の結果に使う式と、出力が入りうる領域（ビット: 1 = 始まり、2 = 真ん中、4 = 終わり）が決まる。
+# 出力の領域（_regions）: 候補が一つならそれ。二つ以上なら B ≥ 3A・A ≥ 3B を比べる — 丸めた A・B の差が丸めの上限より大きければ
+# 比較は正しい。境目から丸め数単位以内（A を上に・3B を下に丸めると差が消える）だけ、判定式を 4 つの積の整数係数の和にして
+# 誤差なしの積（Dekker）と誤差なしの足し重ね（Shewchuk）で符号をちょうど出す。領域はいつも数学的に正しい。
+#                 2 つ目:  始まり  真ん中負  真ん中正  終わり
+_MUL_OUT = ((1, 1, 3, 7),        # 1 つ目 = 始まり       積 n₁n₂
+            (1, 3, 2, 6),        #          真ん中の負
+            (3, 2, 6, 4),        #          真ん中の正
+            (7, 6, 4, 4))        #          終わり
+_ADD_OUT = ((3, 2, 6, 4),        # 1 つ目 = 始まり       和 n₁ + n₂
+            (2, 2, 6, 4),
+            (6, 6, 6, 4),
+            (4, 4, 4, 4))
+# 真ん中の結果の式。積: 0 = ⊕ (T₁v₂ + T₂v₁, v₁v₂ + T₁T₂)、1 = 反対の端どうし（差を展開して式の中で取る）。
+_MUL_MID = ((0, 0, 0, 1),
+            (0, 0, 0, 0),
+            (0, 0, 0, 0),
+            (1, 0, 0, 0))
+# 和: 0 = ⊞ の分子分母、1 = 始まり＋真ん中（引き算のない形）。
+_ADD_MID = ((0, 1, 1, 0),
+            (1, 0, 0, 0),
+            (1, 0, 0, 0),
+            (0, 0, 0, 0))
+
+
+# 対 (a, b) は (v, u) の一次式: 始まり (2v − u, u)・真ん中 (v − u, v + u)・終わり (−u, 2v + u)（u は符号つき）
+_PAIR_FORM = {-1: ((2, -1), (0, 1)), 0: ((1, -1), (1, 1)), 1: ((0, -1), (2, 1))}
+
+
+def _bil(p, q):
+    """一次式 p（数 1）と q（数 2）の積 → 4 つの積 (v₁v₂, v₁u₂, u₁v₂, u₁u₂) の係数。"""
+    return (p[0] * q[0], p[0] * q[1], p[1] * q[0], p[1] * q[1])
+
+
+def _dec_rows(op):
+    """(r₁, r₂) → 判定式 B − 3A と A − 3B の、4 つの積の整数係数（積 A = a₁a₂, B = b₁b₂・和 A = a₁a₂, B = b₁a₂ + a₁b₂）。"""
+    rows = {}
+    for r1, r2 in ((x, y) for x in (-1, 0, 1) for y in (-1, 0, 1)):
+        (a1, b1), (a2, b2) = _PAIR_FORM[r1], _PAIR_FORM[r2]; A = _bil(a1, a2)
+        B = _bil(b1, b2) if op == 'mul' else tuple(x + y for x, y in zip(_bil(b1, a2), _bil(a1, b2)))
+        rows[r1, r2] = (tuple(b - 3 * a for a, b in zip(A, B)), tuple(a - 3 * b for a, b in zip(A, B)))
+    return rows
+
+
+def _csd(c):
+    """整数 c → ±2^i の和（2 項以内; 係数の掛け算を 2 のべきのずらしだけで、丸めなしに）。"""
+    out, i = [], 0
+    while c:
+        if c & 1:
+            d = 2 - (c & 3); out.append((d, i)); c -= d
+        c >>= 1; i += 1
+    assert len(out) <= 2
+    return out + [(0, 0)] * (2 - len(out))
+
+
+_DEC = {op: _dec_rows(op) for op in ('mul', 'add')}
+
+
+def _dec_digits(op, which, r1, r2):
+    """判定式（which = 0: B − 3A, 1: A − 3B）の各係数の CSD の桁を、要素ごとに引く → [(符号, 指数) × 2] × 4。"""
+    xp = _xp(r1); k = 3 * (r1.astype(np.int64) + 1) + (r2.astype(np.int64) + 1) if xp is np else 3 * (r1.long() + 1) + (r2.long() + 1)
+    out = []
+    for j in range(4):
+        digs = [_csd(_DEC[op][a, b][which][j]) for a in (-1, 0, 1) for b in (-1, 0, 1)]
+        per = []
+        for t in range(2):
+            sg = [d[t][0] for d in digs]; ex = [d[t][1] for d in digs]
+            if xp is np: per.append((np.take(np.asarray(sg), k), np.take(np.asarray(ex), k)))
+            else: per.append((xp.as_tensor(sg, device=k.device)[k], xp.as_tensor(ex, device=k.device)[k]))
+        out.append(per)
+    return out
+
+
+def _exact_sign(X, Y, op, which):
+    """判定式の符号をちょうど（−1, 0, 1）: 4 つの積を誤差なしに分け（Dekker）、係数は 2 のべきのずらしで、
+    16 項を誤差なしに足し重ねる（Shewchuk の grow-expansion: 成分は重ならず大きさの順; 和の符号は最上位の 0 でない成分の符号）。"""
+    (u1, v1, r1), (u2, v2, r2) = X, Y; xp = _xp(u1)
+    terms = []
+    for (x, y), per in zip(((v1, v2), (v1, u2), (u1, v2), (u1, u2)), _dec_digits(op, which, r1, r2)):
+        p, e = _B._two_prod(x, y)
+        for sg, ex in per:
+            for h in (p, e):
+                terms.append(_pow2(xp, h, -ex) * sg)
+    comp = []
+    for q in terms:
+        new = []
+        for c in comp:
+            q, h = _B._two_sum(q, c); new.append(h)
+        comp = new + [q]
+    sgn = 0 * terms[0]
+    for c in comp:
+        sgn = _f(xp, c != 0, xp.sign(c), sgn)
+    return sgn
+
+
+def _regions(X, Y, A, B, op):
+    """出力の領域 (hi = 終わり, lo = 始まり, 境目のそばがあったか)。丸めた A・B の差が丸めの上限（対・積・和・3 倍の丸めで 5u 以内; 余裕をみて 8 eps）
+    より大きければ比較が正しい。境目のそばの要素だけ、表の候補（候補が一つならそれ）と正確な符号で決める。"""
+    xp = _xp(A); hi, lo = B >= 3 * A, A >= 3 * B
+    tol = 8 * float(_eps(A)); tiny = 8 * _B._finfo(A)[2]
+    amb_hi = xp.abs(B - 3 * A) <= tol * (B + 3 * A) + tiny
+    amb_lo = xp.abs(A - 3 * B) <= tol * (A + 3 * B) + tiny
+    amb = amb_hi | amb_lo
+    if not bool(amb.any()):
+        return hi, lo, False
+    sub = lambda P: tuple(x[amb] for x in P)
+    Xs, Ys = sub(X), sub(Y)
+    cand = _lookup(_MUL_OUT if op == 'mul' else _ADD_OUT, _range4(Xs), _range4(Ys))
+    canS, canM, canE = (cand & 1) != 0, (cand & 2) != 0, (cand & 4) != 0
+    hs, ls = hi[amb], lo[amb]
+    hs = _f(xp, amb_hi[amb] & canE & (canM | canS), _exact_sign(Xs, Ys, op, 0) >= 0, hs)
+    ls = _f(xp, amb_lo[amb] & canS & (canM | canE), _exact_sign(Xs, Ys, op, 1) >= 0, ls)
+    hi, lo = (hi.clone(), lo.clone()) if xp.__name__ == 'torch' else (hi.copy(), lo.copy())
+    hi[amb] = (hs & canE) | (cand == 4); lo[amb] = (ls & canS) | (cand == 1)
+    return hi, lo, True
+
+
+def _eps(x):
+    return np.finfo(np.dtype(str(x.dtype).replace('torch.', ''))).eps
+
+
+def _range4(P):
+    """(u, v, r) → 入力の範囲 0〜3（始まり・真ん中の負・真ん中の正・終わり）。"""
+    u, v, r = P; xp = _xp(u); i8 = _tri._i8
+    return 3 * i8(xp, r == 1) + i8(xp, r == 0) * (1 + i8(xp, u >= 0))
+
+
+def _lookup(table, i, j):
+    """4 × 4 の表を、二つの数の範囲（配列）で引く。"""
+    xp = _xp(i); k = 4 * i + j; flat = [x for row in table for x in row]
+    if xp.__name__ == 'torch':
+        return xp.as_tensor(flat, dtype=xp.int8, device=i.device)[k.long()]
+    return np.take(np.asarray(flat, dtype=np.int8), k)
+
+
 def _pair(P):
     u, v, r = P; xp = _xp(u); au = xp.abs(u)
     a = _f(xp, r == 1, au, _f(xp, r == -1, 2 * v - au, v - u)); b = _f(xp, r == 1, 2 * v - au, _f(xp, r == -1, au, v + u))
@@ -157,15 +295,23 @@ def _is_zero(P):
     return (P[2] == -1) & (P[0] == 0)
 
 
-def _from_AB(xp, A, B, um, vm):
-    """n = B/A → (u, v, r)。領域は比較だけ。真ん中は渡された (um, vm)。"""
+def _from_AB(xp, A, B, um, vm, hilo=None):
+    """n = B/A → (u, v, r)。領域は hilo（_regions）、なければ比較。真ん中は渡された (um, vm)。
+    境目のすぐそばで丸めが |u| を v/2 の少し外に出したら v/2 に（値は境目 t = ±½ の数単位以内）。"""
     em = _exp2(xp, xp.maximum(A, B)); e = _lazy(xp, em, _big(A))
     if not (xp is np and not np.any(e > 0)):                                             # 近道（numpy）: 縮める要素がなければ調整は要らない
         e = _cap(xp, e, xp.minimum(A, B))
         force = em - (_B._finfo(A)[1] - 4); e = _f(xp, force > e, force, e)              # 型の範囲の近くまで来たらそこまでは縮める
     A, B = _pow2(xp, A, e), _pow2(xp, B, e)                                              # 小さすぎれば大きくする（丸めなし）
-    hi, lo = B >= 3 * A, A >= 3 * B; tot = A + B
-    u = _f(xp, hi, -2 * A, _f(xp, lo, 2 * B, um)); v = _f(xp, hi | lo, tot, vm)
+    if hilo is None: hi, lo, near = B >= 3 * A, A >= 3 * B, False
+    else: hi, lo, near = hilo
+    tot = A + B
+    if near:                                                                             # 境目のそばがあったときだけ |u| ≤ v/2 に収める
+        half = tot / 2; hm = vm / 2
+        u = _f(xp, hi, -xp.minimum(2 * A, half), _f(xp, lo, xp.minimum(2 * B, half), xp.minimum(xp.maximum(um, -hm), hm)))
+    else:
+        u = _f(xp, hi, -2 * A, _f(xp, lo, 2 * B, um))
+    v = _f(xp, hi | lo, tot, vm)
     return _close(xp, u, v, _tri._region(xp, hi, lo))
 
 
@@ -210,13 +356,14 @@ def _joint(X, Y):
 def tp_mul(X, Y):
     X, Y = _joint(_prep(X), _prep(Y))
     xp = _xp(X[0]); (a1, b1), (a2, b2) = _pair(X), _pair(Y); A, B = a1 * a2, b1 * b2
-    (u1, v1, r1), (u2, v2, r2) = X, Y; opp = (r1 * r2) == -1; T1, T2 = _tnum(X), _tnum(Y)
+    (u1, v1, r1), (u2, v2, r2) = X, Y; i1, i2 = _range4(X), _range4(Y); T1, T2 = _tnum(X), _tnum(Y)
+    opp = _lookup(_MUL_MID, i1, i2) == 1
     # 反対の端どうし: B − A = 2(v_終わり·e_始まり − v_始まり·e_終わり)（展開して打ち消しを式の中で済ませ、積は誤差なしに分ける）
     e1, e2 = xp.abs(u1), xp.abs(u2); x_end = r1 == 1
     ve, ee, vs, es = _f(xp, x_end, v1, v2), _f(xp, x_end, e1, e2), _f(xp, x_end, v2, v1), _f(xp, x_end, e2, e1)
     d_opp = 2 * _dot2(xp, ve, es, -vs, ee)
     um = _f(xp, opp, d_opp, _dot2(xp, T1, v2, T2, v1)); vm = _f(xp, opp, A + B, v1 * v2 + T1 * T2)
-    u, v, r = _from_AB(xp, A, B, um, vm); z = _is_zero(X) | _is_zero(Y)
+    u, v, r = _from_AB(xp, A, B, um, vm, _regions(X, Y, A, B, 'mul')); z = _is_zero(X) | _is_zero(Y)
     return _f(xp, z, xp.zeros_like(u), u), _f(xp, z, xp.ones_like(v), v), _f(xp, z, -xp.ones_like(r), r)
 
 
@@ -240,8 +387,8 @@ def tp_add(X, Y):
     p1, p2, p3 = _B._two_prod(us, vm_), _B._two_prod(um_, vs_), _B._two_prod(um_, us)
     num_m = _B._sum_c([p1[0], 4 * p2[0], -p3[0], -2 * p3[0], p1[1], 4 * p2[1], -p3[1], -2 * p3[1]])
     den_m = us * (vm_ - um_) + (vm_ + um_) * q1 + q1 * (vm_ - um_)
-    mixed = ((r1 == -1) & (r2 == 0)) | sw
-    return _from_AB(xp, A, B, _f(xp, mixed, num_m, num_b), _f(xp, mixed, den_m, den_b))
+    i1, i2 = _range4(X), _range4(Y); mixed = _lookup(_ADD_MID, i1, i2) == 1
+    return _from_AB(xp, A, B, _f(xp, mixed, num_m, num_b), _f(xp, mixed, den_m, den_b), _regions(X, Y, A, B, 'add'))
 
 
 def tp_recip(P):

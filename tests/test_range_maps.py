@@ -1012,6 +1012,47 @@ def test_triproj_scale_invariance():
         assert P[2][0] == 0 and abs(Fr(float(P[0][0])) / Fr(float(P[1][0])) - e) / e < 4 * fi.eps
 
 
+def test_triproj_range_tables():
+    """入力の範囲（t の 4 つの区切り）の組み合わせの表: ①区間の計算から出した候補と同じ ②出力はいつも候補に入る
+    ③出力の領域は数学的に正しい（境目のそばは正確な符号で決める; 丸めの向きで隣に出ない）。"""
+    from fractions import Fraction as Fr
+    from range_maps import triproj as T
+    import itertools
+    big = Fr(10 ** 30)
+    rng4 = [(Fr(0), Fr(1, 3), True, True), (Fr(1, 3), Fr(1), False, False), (Fr(1), Fr(3), True, False), (Fr(3), big, True, True)]
+    def cand(lo, hi, lo_in, hi_in):
+        m = 0
+        for k, (a, b, ai, bi) in enumerate(rng4):
+            if (hi > a or (hi == a and hi_in and ai)) and (lo < b or (lo == b and lo_in and bi)): m |= (1, 2, 2, 4)[k]
+        return m
+    for table, f in ((T._MUL_OUT, lambda x, y: x * y), (T._ADD_OUT, lambda x, y: x + y)):
+        for i, j in itertools.product(range(4), range(4)):
+            (a0, a1, ai0, ai1), (b0, b1, bi0, bi1) = rng4[i], rng4[j]
+            assert table[i][j] == cand(f(a0, b0), min(f(a1, b1), big), ai0 and bi0, ai1 and bi1), (i, j)
+    R = np.random.default_rng(15)
+    for dt in (np.float32, np.float64):
+        n = np.concatenate([np.exp(R.uniform(-40, 40, 20000)), 3.0 ** R.choice([-1, 1], 20000) * (1 + R.normal(0, 1e-6, 20000)),
+                            R.choice([0.0, 1 / 3, 1.0, 3.0, np.inf], 2000)]).astype(dt)
+        X, Y = T.tp_of_n(n), T.tp_of_n(R.permutation(n))
+        for fn, table in ((T.tp_mul, T._MUL_OUT), (T.tp_add, T._ADD_OUT)):
+            for A, B in ((X, Y), (T.tp_recip(X), Y), (X, T.tp_recip(Y))):
+                Z = fn(A, B); c = T._lookup(table, T._range4(A), T._range4(B)); bit = np.where(Z[2] == -1, 1, np.where(Z[2] == 1, 4, 2))
+                assert not ((c & bit) == 0).any(), dt
+    # 境目のすぐそば（積・和が ⅓ や 3 から数単位）で、領域を正確な分数と比べる（丸めた A・B の比較だと A を上・3B を下に丸めて隣に出た）
+    val = lambda P, k: (lambda t: (1 + t) / (1 - t))(Fr(int(P[2][k])) + Fr(float(P[0][k])) / Fr(float(P[1][k])))
+    for dt in (np.float16, np.float32, np.float64):
+        e = float(np.finfo(dt).eps)
+        x = np.concatenate([np.sqrt(3.0) * (1 + R.normal(0, 2 * e, 3000)), 1 / 3 * (1 + R.normal(0, 4 * e, 3000)), R.uniform(0.2, 0.34, 3000)]).astype(dt)
+        y = np.concatenate([np.sqrt(3.0) * (1 + R.normal(0, 2 * e, 3000)), R.uniform(0, 1e-6, 3000), 1 / 3 - R.uniform(0, 0.2, 3000)]).astype(dt)
+        X, Y = T.tp_of_n(x), T.tp_of_n(y)
+        for fn, f in ((T.tp_mul, lambda a, b: a * b), (T.tp_add, lambda a, b: a + b), (T.tp_div, lambda a, b: a / b)):
+            Z = fn(X, Y)
+            for k in range(len(x)):
+                if fn is T.tp_div and val(Y, k) == 0: continue                                 # 0 で割るのは別の規約（a/0 = 0）
+                ex = f(val(X, k), val(Y, k)); r = 1 if ex >= 3 else (-1 if ex <= Fr(1, 3) else 0)
+                assert int(Z[2][k]) == r and abs(float(Z[0][k])) <= float(Z[1][k]) / 2, (dt, fn.__name__, k)
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:
