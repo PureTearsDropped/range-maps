@@ -449,19 +449,24 @@ the neighbouring region's form, or |u| held at v/2).
 
 ### Real numbers (`real`)
 
-A real number is a sign and |x| in the projective three-region form (u, v, r). The type is −∞ (open),
-0 (reached), +∞ (open); the four pieces (−∞, −1], (−1, 0], [0, 1), [1, ∞) are the sign together with
-whether |x| has t < 0, and the three-region form splits them further, so a deviation is held at relative
-precision next to 0, ±1 (the reference of |x|, the centre of its middle region) and ±∞. 0 is one point
-(the size at the start, sign +1). `re_of` / `re_value` convert (the only division is the read-out);
-`re_neg`, `re_abs`, `re_recip` (exact: (u, v, r) → (−u, v, −r)), `re_mul`, `re_div`; `re_add` / `re_sub` take
-`tp_add` for equal signs and `tp_diff` for opposite ones; `re_compare` is the sign of x − y. `tp_diff`
-writes each component of a pair as a linear form in (v, w) per region (w = u in the middle, |u| at the
-ends), so D = b₁a₂ − b₂a₁ and A = a₁a₂ are integer combinations of the four products v₁v₂, v₁w₂, w₁v₂,
-w₁w₂ — the same shape as the hardware — each split without error and summed with compensation; no
-division. Against exact fractions (9,000 pairs, 10^±300, near cancellation, exact cancellation)
-sum, difference, product and quotient stay within 2.2 eps, exact cancellation gives exactly 0, and the
-comparison never errs; in torch the gradients pass (also exactly on a region boundary).
+A real number (−∞ open, 0 reached, +∞ open) is a sign s, a swap flag k and a non-negative pair (p : q),
+p ≤ q: inside (|x| < 1) |x| = p/q, outside (|x| ≥ 1) the two are swapped and |x| = q/p — the pieces
+(−∞, −1], (−1, 0], [0, 1), [1, ∞). The ratio always lies in [0, 1], and q is brought to [½, 1) by a power
+of two (no rounding), so x itself is held at relative precision everywhere: near 0 by p, near ±∞ by the
+swapped p. There is one rule for every operation: read |x| = N/D (inside (p, q), outside (q, p)), form the
+output (N, D) with products and sums — product (N₁N₂, D₁D₂), quotient (N₁D₂, D₁N₂), sum of equal signs
+(N₁D₂ + N₂D₁, D₁D₂), of opposite signs (|N₁D₂ − N₂D₁|, D₁D₂) with the difference taken by error-free
+products — and store (smaller : larger) with the flag. Both sides use the same formula, so misjudging
+the boundary |x| ≈ 1 changes neither the value nor its precision; no exact decision is needed. Negation
+flips s, the reciprocal flips k (0 stays 0, |x| = 1 stays outside), dividing by 0 gives 0, 0 is one point,
+and ∞ is never reached. Against exact fractions a single sum, difference or product is within 0.5 eps
+(including near cancellation), a chain of six operations without cancellation within 1.4 eps, the
+comparison never errs, and it runs ten times faster than holding |x| in the projective three-region
+form (which also kept x − 1 at relative precision — the property of quantities whose reference is 1,
+left to `triproj`). The range is that of the float type. `tp_diff` takes differences in that
+three-region form: the components of a pair are linear in (v, w) per region (w = u in the middle, |u| at
+the ends), so D = b₁a₂ − b₂a₁ and A = a₁a₂ are integer combinations of four products, split without
+error and summed with compensation (1.35 eps).
 
 ### Directions on the circle (`circle`)
 
@@ -719,12 +724,14 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    積の前に二つの数の倍率をまとめて決める（積はどれも X の成分 × Y の成分なので合計だけが効く）: 小さい成分どうしの積がアンダーフローしない所まで上げ、v₁v₂ ≤ 2^(maxexp − 3) は守る（対は a + b = 2v・|u| ≤ v/2 なので、どの積と和も 6.75v₁v₂ 以下）。同じ値を違う倍率で表した数を掛けても結果が同じになり、float の範囲よりずっと小さい距離（u は正規数・v が大きい）も保てる。
    保証する範囲: u が正規数で v₁v₂ ≤ 2^(maxexp − 3) のとき誤差は eps の数倍以内。いちばん端（u が最小の非正規数で有効なビットが 1〜数個・v が範囲の上限近く）では、結果が表せても v₁v₂ を範囲に収めるため縮めた分のビットを失うことがある（IEEE の非正規数と同じく、もともと相対精度の少ない帯）。
    1000 桁の計算と比べ、どの領域の組でも入力と結果の丸めで避けられない誤差より小さい（float32・float64）。
-   **実数** `real`: 符号 + |x| の射影の 3 領域の形 (u, v, r)。型は −∞（開）・0（届く）・+∞（開）で、区切り (−∞, −1]・(−1, 0]・[0, 1)・[1, ∞) は「符号」と「|x| の t が
-   0 より小さいか」の組、その中を 3 領域の形がさらに分けるので 0・±1（|x| の基準 = 真ん中の領域の中心）・±∞ のどのそばでも相対精度。0 は 1 点（符号 +1）。
-   `re_of`・`re_value`（割り算は読み出しだけ）、`re_neg`・`re_abs`・`re_recip`（(u, v, r) → (−u, v, −r) でちょうど）・`re_mul`・`re_div`、`re_add`・`re_sub` は同じ符号なら
-   `tp_add`・違う符号なら `tp_diff`、`re_compare` は x − y の符号。`tp_diff` は対の成分を領域ごとの (v, w) の一次式（w は真ん中 u・端 |u|）で書き、D = b₁a₂ − b₂a₁ と
-   A = a₁a₂ を 4 つの積 v₁v₂・v₁w₂・w₁v₂・w₁w₂ の整数係数の和として（回路と同じ形）誤差なしに分けて補正つきで足す（割り算なし）。正確な分数と比べて 9,000 組
-   （10^±300・打ち消しのそば・ちょうど打ち消す組）で和・差・積・比は 2.2 eps 以内、ちょうど打ち消せば 0、大小の誤り 0; torch では勾配も通る（領域の境目ちょうどでも）。
+   **実数** `real`: 型は −∞（開）・0（届く）・+∞（開）。符号 s・入れ替えの印 k・0 以上の対 (p : q)（p ≤ q）で持つ: 内側 |x| < 1 は |x| = p/q、外側 |x| ≥ 1 は入れ替えて
+   |x| = q/p（区切り (−∞, −1]・(−1, 0]・[0, 1)・[1, ∞)）。比はいつも [0, 1] で、q を 2 のべきで [½, 1) にそろえる（丸めなし）ので、x 自身をどこでも相対精度で持つ。
+   演算規則は一つ: |x| = N/D と読み（内側 (p, q)・外側 (q, p)）、積 (N₁N₂, D₁D₂)・比 (N₁D₂, D₁N₂)・同じ符号の和 (N₁D₂ + N₂D₁, D₁D₂)・違う符号の和
+   (|N₁D₂ − N₂D₁|, D₁D₂)（差は誤差なしの積で）を作り、(小さい方 : 大きい方) と印で持つ。内側と外側で式が同じなので、境目 |x| ≈ 1 の判定を誤っても値も精度も
+   変わらない（正確な判定はいらない）。符号反転は s・逆数は k の反転（0 は 0・|x| = 1 は外側のまま）・0 で割ると 0・0 は 1 点・∞ には届かない。正確な分数と比べて
+   1 回の和・差・積は 0.5 eps 以内（打ち消しのそばも）、打ち消しのない 6 回の演算の連なりで 1.4 eps 以内、大小の誤り 0、|x| を射影の 3 領域の形で持つ版より 10 倍速い
+   （その版は x − 1 も相対精度で持ったが、それは 1 が基準の量の性質で triproj に任せる）。範囲は float の範囲まで。`tp_diff` はその 3 領域の形の差（対の成分は (v, w) の
+   一次式なので D・A は 4 つの積の整数係数の和; 誤差なしに分けて補正つきで足す, 1.35 eps）。
    **円の上の向き** `circle`: θ = qπ/2 + α を象限の番号 q と 0 以上の対 (cos α : sin α) で持つ（各象限は次の軸に届かない半開区間, 4 本で輪; 対は近い軸からの
    距離を相対精度で持つ = 3 領域の形の円版; 符号 2 つで 2² = 4 本）。`qd_mul` は番号の足し算と対の複素数の積で、実部 ≤ 0 なら次の象限へ繰り上がる
    （実部は誤差なしの積で, 軸のすぐそば 10⁻³⁰⁰ でも判定はちょうど・小さい成分は 0.5 eps 以内）。繰り上がりの候補は各 α が π/4 より小さいかだけで決まり、

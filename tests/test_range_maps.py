@@ -803,27 +803,42 @@ def test_angle_reduction():
 
 
 def test_real_type():
-    """実数 = 符号 + |x| の射影の 3 領域の形: 和・差（打ち消しを tp_diff で誤差なしに）・積・比・大小・逆数・0 は 1 点。正確な分数と比べる。"""
+    """実数 = 符号 + 入れ替えの印 + 0 以上の対: 和・差（打ち消しを誤差なしの積で）・積・比・大小・逆数・0 は 1 点・規則は一つ。正確な分数と比べる。"""
     from fractions import Fraction as Fr
     R = np.random.default_rng(19); eps = np.finfo(float).eps; N = 1500
     def exact(Z, k):
-        s, (u, v, r) = Z; t = Fr(int(r[k])) + Fr(float(u[k])) / Fr(float(v[k])); return int(s[k]) * (1 + t) / (1 - t)
-    x = R.choice([-1, 1], N) * np.concatenate([10.0 ** R.uniform(-300, 300, N // 2), R.uniform(0, 5, N - N // 2)])
+        s, kk, p, q = Z; P, Q = Fr(float(p[k])), Fr(float(q[k])); return int(s[k]) * ((Q / P) if kk[k] == 1 else (P / Q))
+    x = R.choice([-1, 1], N) * np.concatenate([10.0 ** R.uniform(-150, 150, N // 2), R.uniform(0, 5, N - N // 2)])
     y = np.where(R.random(N) < 0.4, -x * (1 + R.choice([-1, 1], N) * 10.0 ** R.uniform(-15, -1, N)),
-                 R.choice([-1, 1], N) * np.concatenate([10.0 ** R.uniform(-300, 300, N // 2), R.uniform(0, 5, N - N // 2)]))
-    x[:20] = 0.0; y[20:40] = -x[20:40]
+                 R.choice([-1, 1], N) * np.concatenate([10.0 ** R.uniform(-150, 150, N // 2), R.uniform(0, 5, N - N // 2)]))
+    x[:20] = 0.0; y[20:40] = -x[20:40]; x[40:60] = 1.0
     X, Y = rm.re_of(x), rm.re_of(y)
+    for k in range(N): assert exact(X, k) == Fr(float(x[k]))                               # 作るのは割り算なしでちょうど
     for f, g in ((rm.re_add, lambda a, b: a + b), (rm.re_sub, lambda a, b: a - b), (rm.re_mul, lambda a, b: a * b), (rm.re_div, lambda a, b: a / b if b else 0)):
         Z = f(X, Y)
+        assert np.all(Z[2] <= Z[3])                                                            # p ≤ q（比は [0, 1]）
         for k in range(0, N, 2):
             ex = g(exact(X, k), exact(Y, k)); got = exact(Z, k)
             if ex == 0: assert got == 0 and Z[0][k] == 1, (f.__name__, k); continue
-            if Fr(1e-290) < abs(ex) < Fr(1e290): assert abs(got / ex - 1) <= 3 * eps, (f.__name__, k)
+            if Fr(1e-290) < abs(ex) < Fr(1e290): assert abs(got / ex - 1) <= eps, (f.__name__, k)
+    a, b, c = (rm.re_of(R.normal(size=400) * 10.0 ** R.uniform(-20, 20, 400)) for _ in range(3))      # 連ねても x 自身は相対精度（打ち消しのない式）
+    Z = rm.re_mul(rm.re_add(rm.re_mul(a, a), rm.re_mul(b, b)), rm.re_recip(rm.re_add(rm.re_mul(c, c), rm.re_of(np.ones(400)))))
+    for k in range(400):
+        A, B, C = exact(a, k), exact(b, k), exact(c, k); want = (A * A + B * B) / (C * C + 1)
+        assert abs(exact(Z, k) / want - 1) <= 4 * eps
     cmp = rm.re_compare(X, Y)
     for k in range(N):
-        a, b = exact(X, k), exact(Y, k); assert ((a > b) - (a < b)) == cmp[k]
-    v = rm.re_value(rm.re_recip(rm.re_of(np.array([-4.0, 0.0, 0.5])))); assert v.tolist() == [-0.25, 0.0, 2.0]
-    assert rm.re_value(rm.re_neg(rm.re_of(np.array([0.0]))))[0] == 0 and rm.re_neg(rm.re_of(np.array([0.0])))[0][0] == 1   # 0 は 1 点（符号 +1）
+        u, w = exact(X, k), exact(Y, k); assert ((u > w) - (u < w)) == cmp[k]
+    v = rm.re_value(rm.re_recip(rm.re_of(np.array([-4.0, 0.0, 0.5, 1.0])))); assert v.tolist() == [-0.25, 0.0, 2.0, 1.0]
+    assert rm.re_value(rm.re_div(rm.re_of(np.array([3.0])), rm.re_of(np.array([0.0]))))[0] == 0                # 0 で割ると 0
+    assert rm.re_value(rm.re_neg(rm.re_of(np.array([0.0]))))[0] == 0 and rm.re_neg(rm.re_of(np.array([0.0])))[0][0] == 1   # 0 は 1 点
+    try:
+        import torch
+    except ImportError:
+        return
+    for xv, yv in ((-2.0, 5.0), (0.7, 0.2), (1e-3, -1e-3 * (1 + 1e-9))):                         # torch: 勾配も（境目ちょうどでも）
+        xt = torch.tensor([xv], dtype=torch.float64, requires_grad=True); yt = torch.tensor([yv], dtype=torch.float64)
+        rm.re_value(rm.re_add(rm.re_of(xt), rm.re_of(yt))).sum().backward(); assert abs(xt.grad.item() - 1) < 1e-12
 
 
 def test_scale_chart_start_and_pscale():
