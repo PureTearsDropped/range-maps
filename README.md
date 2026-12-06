@@ -469,35 +469,60 @@ the carry is decided exactly and the small component stays within 0.5 eps. The c
   `recip`), and e = 0 gives 0⁰ = 1. `pscale` does the same on the pair, keeping values beyond what t can hold.
 - `exceed(y, lo, hi)`: how far a value left its interval — a sign that a relator is wrong.
 
-## 7. Types as copies of one interval
+## 7. Types: lower end, reference, upper end, and which are open
 
-Every type above is built from one half-open interval s ∈ (0, 1] — 1 is reached, 0 is not — by
-copying it, orienting the copies and joining them:
+A type is fixed by three points — lower end, reference, upper end — and by whether each is reached
+(closed) or open (never reached); on the circle the two ends are the same point. How many copies of
+a half-open interval a type uses, and how they are joined, follows from this table
+(`docs/types_and_operations.md` §0 has the full version).
 
-| type | range | from s |
+| type | lower | reference | upper | open |
+| --- | --- | --- | --- | --- |
+| non-negative quantity n | 0 (reached) | 1 | ∞ | upper |
+| t | −1 (reached) | 0 | 1 | upper |
+| probability p | 0 (reached) | ½ | 1 | upper |
+| one quadrant of `circle` (α) | 0 (reached) | π/4 | π/2 | upper |
+| real number, log n | −∞ | 0 (reached) | +∞ | lower and upper |
+| sign-type λ (exponents, weights) | −1 (reached) | 0 | 1 (reached) | reference |
+| circle (direction, angle) | 0 = 2π (one point) | the base directions 1, i, −1, −i | | none (a loop) |
+
+Where the open points sit gives four kinds:
+
+| open | types | copies and joins (a consequence) |
 | --- | --- | --- |
-| sign, exponent λ | [−1, 0) and (0, 1] | two copies of s itself (±); they face each other at 0, which neither reaches |
-| non-negative quantity n | [0, ∞) | n = (1 − s)/s: s = 1 gives 0 (reached), s → 0 gives ∞ (not reached) |
-| real number, log n | (−∞, 0] and [0, ∞) | two copies of n joined at their reached end 0 |
-| t | [−1, 1) | t = 1 − 2s |
-| probability | [0, 1) | p = 1 − s |
+| the upper end only | n, t, p, one quadrant | one half-open interval — the basic form |
+| both ends (the reference reached) | real numbers, log n | two copies glued at the reached reference |
+| the reference only (both ends reached) | sign-type λ | two copies facing each other at the open reference |
+| none (the ends are one point) | circle | four quadrants, each end being the next one's reached start |
 
-There are two ways to join copies. Real-type copies share their reached end: 0 is one point reached
-from both sides, ±∞ are not reached. Sign-type copies face each other at their unreached end: 0 is
-reached from neither side, ±1 are reached. The two are reciprocal: (0, 1] is [1, ∞) under 1/x. In
-every type the reached ends come from s = 1 and the unreached ones from s → 0.
+Each attribute decides something. A reached point can be produced by an operation, so it needs a
+convention (a/0 = 0 when dividing by the reached 0, log 0 = 0). An open point never appears as an
+input, so it needs none: 0 × ∞ = 0 follows from the formulas, because ∞ is never a value; a convention
+is needed only where rounding really lands there. The reference is the identity and the anchor of
+precision: the points near which a deviation is kept at relative precision (the three points of
+`tri`, the middle π/4 of a quadrant).
 
-s is already in the library: it is half of the pair's a = 2/(n + 1), the component that keeps the
-distance to the unreached end at relative precision, so holding n as the pair (`pair_of_n`) holds it
-as s.
+The basic form, written s ∈ (0, 1] (1 reached, 0 open), is already in the library: it is half of the
+pair's a = 2/(n + 1), and the pair itself is the projective form (a : b) with s = a/(a + b),
+n = b/a, t = (b − a)/(a + b). The types are parts of the projective line: t and the sign-type λ =
+(d₊ − d₋)/(d₊ + d₋) are the same reading of a pair and differ only in which point is open (the upper end
+(1 : 0) for t, the reference (1 : 1) for λ). Each combination of signs takes one non-negative pair,
+so a type with k signs uses 2^k: 1 for n, 2 for real numbers and λ, 4 quadrants for the circle,
+2^A faces for the direction of an A-component hypercomplex number. Operations are bilinear in pairs:
+the circle's rotation (v′ = v₁v₂ − u₁u₂) and the three-region ⊕ (v′ = v₁v₂ + u₁u₂) are the same four
+products with one sign changed.
 
-A value is a size and a direction (`signed`: the size as a pair, the direction as a distribution over
-the signed basis), and a type is a choice of copies for each. log n (`sv_log`) is real-type: two
-mirror-image branches joined at n = 1, the reciprocal swapping them. The exponent λ of n^λ
-(`scale_chart`) is sign-type: λ = 1 (the identity) and λ = −1 (the reciprocal) are reached
-and are each other's negation, λ·μ stays in the set (powers of powers), |λ| ≤ 1 never widens
-|log n|, and λ → 0 (after dividing by λ) is log — the limit that no finite root reaches. Sums of
-exponents, as when powers of the same n are multiplied, do leave the set.
+There are two different signs. The sign of a value (+1, −1) belongs to the real type, the two sides of
+its reached reference; on the circle it is the base directions 1 and −1, and its product is the
+rotation, which closes. The sign-type λ is a type of its own, with an open reference: its product is
+the ordinary product of the basic form (it drifts towards the open 0), and it reads as the half circle
+λ = sin θ (±π/2 are ±), which rotations do not close (i · i = −1). So values need no separate sign
+type; λ remains the type of weighted exponents. log n (`sv_log`) is real-type: two mirror-image
+branches joined at n = 1, the reciprocal swapping them. The exponent λ of n^λ (`scale_chart`,
+`pscale`) is sign-type: λ = 1 (the identity) and λ = −1 (the reciprocal) are reached and are each
+other's negation, λ·μ stays in the set (powers of powers), |λ| ≤ 1 never widens |log n|, and λ → 0
+(after dividing by λ) is log — the limit that no finite root reaches. Sums of exponents, as when powers
+of the same n are multiplied, do leave the set.
 
 ## Run
 
@@ -646,16 +671,18 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
 6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮 `scale_chart`（n^e; 負は逆数の向き。始まり 0 はどの e ≠ 0 でも始まりのまま = `recip` と同じ擬似逆、0⁰ = 1; 対の上の実数のべきは `pscale`）、はみ出し `exceed`。
-7. **型の作り方**: どの型も、一本の半開区間 s ∈ (0, 1]（1 に届き、0 には届かない）を写し、向きを決め、つないで作る。
-   符号・指数 λ = [−1, 0) と (0, 1]（s そのものを ± の 2 本; 0 で向かい合い、どちらも 0 には届かない）・0 以上の量 n = (1 − s)/s ∈ [0, ∞)
-   （s = 1 で 0 に届き、s → 0 で ∞ には届かない）・実数と log n = (−∞, 0] と [0, ∞)（n の 2 本を届く端 0 で貼り合わせる）・t = 1 − 2s ∈ [−1, 1)・
-   確率 p = 1 − s。つなぎ方は 2 通り: 実数型は届く端を共有し（0 は両側から届く 1 点・±∞ には届かない）、符号型は届かない端で向かい合う（0 にはどちらからも
-   届かず、±1 に届く）。二つは逆数の関係（(0, 1] は [1, ∞) を 1/x で写したもの）。どの型でも届く端は s = 1、届かない端は s → 0 から来る。
-   s はすでにライブラリの中にある: 対の a = 2/(n + 1) の半分で、届かない端までの距離を相対精度で持つ成分（n を対で持つ = s で持つ）。
-   値は大きさと向きの組（`signed`: 大きさは対・向きは符号つき基底の上の配分）で、型はそれぞれにどの写しを使うかの選び方。log n（`sv_log`）は実数型
-   （n = 1 でつながった鏡像の 2 本、逆数で入れ替わる）。n^λ（`scale_chart`）の指数 λ は符号型: λ = 1（恒等）と λ = −1（逆数）に届き互いの符号反転、
-   λ·μ はこの集まりに留まり（べきのべき）、|λ| ≤ 1 は |log n| を広げず、λ → 0（λ で割って）が log = 有限の根では届かない極限。指数の和（同じ n のべきの積）は
-   集まりから出る。
+7. **型の決め方**: 型は 3 つの点（下限・基準・上限）と、それぞれが届く（閉じている）か開いている（届かない）かで決まる（円だけは下限と上限が同じ点 = 輪）。
+   0 以上の量 n = 0（届く）・1・∞、t = −1（届く）・0・1、確率 = 0（届く）・½・1、`circle` の象限 1 本 = 0（届く）・π/4・π/2 は上限だけ開いている（半開区間 1 本 = 一番基本の形）。
+   実数と log n = −∞・0（届く）・+∞ は両端が開いている（2 本を届く基準で貼り合わせる）。符号型 λ（指数・重み）= −1（届く）・0・1（届く）は基準だけ開いている
+   （2 本を開いた基準で向かい合わせる）。円 = 両端が同じ点で開いた点なし（象限 4 本を、次の区間の届く始点につないで輪にする）。写しの本数とつなぎ方はこの表の結果。
+   届く点は演算が出しうるので約束が要り（a/0 = 0・log 0 = 0）、開いた点は入力に現れないので要らない（0 × ∞ = 0 は式から出る）。基準は単位元で、精度の目印（ずれを相対精度で持つ点）。
+   一番基本の形 s ∈ (0, 1] は対の a = 2/(n + 1) の半分で、対そのものが射影の形 (a : b)（s = a/(a + b)・n = b/a・t = (b − a)/(a + b)）。t と符号型 λ = (d₊ − d₋)/(d₊ + d₋) は
+   同じ読み方で、開いている点（t は上限 (1 : 0)・λ は基準 (1 : 1)）だけが違う。符号の組み合わせごとに 0 以上の対が 1 つなので、符号 k 個の型は 2^k 個（n は 1・実数と λ は 2・円は象限 4）。
+   円の回転（v′ = v₁v₂ − u₁u₂）と 3 領域の ⊕（v′ = v₁v₂ + u₁u₂）は、同じ 4 つの積で符号一つだけが違う。
+   「符号」は 2 種類: 値の符号（+1・−1）は実数型の基準の両側で、円では基準方向 1 と −1、積は回転で閉じる（値の符号のために別の型は要らない）。符号型 λ は基準が開いた別の型で、
+   積は基本の形の普通の掛け算（開いた 0 へ寄る）、円では半円 λ = sin θ（±π/2 が ±; 回転では閉じない i · i = −1）。log n（`sv_log`）は実数型（n = 1 でつながった鏡像の 2 本、
+   逆数で入れ替わる）。n^λ（`scale_chart`・`pscale`）の指数 λ は符号型: λ = 1（恒等）と λ = −1（逆数）に届き互いの符号反転、λ·μ はこの集まりに留まり（べきのべき）、
+   |λ| ≤ 1 は |log n| を広げず、λ → 0（λ で割って）が log = 有限の根では届かない極限。指数の和（同じ n のべきの積）は集まりから出る。詳しくは `docs/types_and_operations.md`。
 
 1.0.0 が最初の公開版です。0.8.0 でこの流れに沿って整理し（`faces`・`targets`・`direction` と行の f・g を廃止、`Positive` は 0 を始まりとする `NonNegative` に）、
 1.0.0 で射影座標・割り算・Lift の座標での exp/log/べき・微分積分を足しました。1.1.0 で並列の和・演算の真偽値としての読み・符号つき基底の真偽値ベクトル（`signed`: ケイリー＝ディクソン・任意の群やループ・学習する構造定数・負の係数の実代数の積を箱の中で, 大きさと向きを分けた形の積, 表の法則, 滑らかな符号の分け方）を足しました。1.2.0 で 3 領域の形（`tri`: 始まり・基準・終わりのうち最も近い点からの符号つきのずれ, 三つの点すべての近くで相対精度）とその射影版（`triproj`: t = r + u/v, 演算に割り算を使わない）を足し、精度の修正（べきを全域 tanh(k·atanh t) に・対の和とべきを縮めてから・同じ端どうしの比や基準に近い和の打ち消しを式の中で済ませ誤差なしの積と Sum3 相当の補正つきの和で・非正規数と float16・二つの数の倍率をまとめて決める）を入れました。引用は [CITATION.cff](CITATION.cff) を見てください（全部の版の DOI: [10.5281/zenodo.24855182](https://doi.org/10.5281/zenodo.24855182)、1.2.0 の DOI: [10.5281/zenodo.24863383](https://doi.org/10.5281/zenodo.24863383)、1.1.0 の DOI: [10.5281/zenodo.24858738](https://doi.org/10.5281/zenodo.24858738)、1.0.0 の DOI: [10.5281/zenodo.24855183](https://doi.org/10.5281/zenodo.24855183)）。
