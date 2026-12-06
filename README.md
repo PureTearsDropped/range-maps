@@ -117,6 +117,7 @@ positive numbers — no subtraction, no cancellation:
 | n₁·n₂ | `pmul`: (2a₁a₂, 2b₁b₂)/(a₁a₂ + b₁b₂) |
 | n₁ + n₂ | `padd`: (2a₁a₂, 2(a₁b₂ + a₂b₁))/(a₁a₂ + a₁b₂ + a₂b₁) |
 | n^k | `ppow`: (2aᵏ, 2bᵏ)/(aᵏ + bᵏ) |
+| n^e, any real e | `pscale`: (a^e, b^e) renormalised; e < 0 through the reciprocal (0 stays 0); e = 0 gives 1 (0⁰ = 1); smooth at n = 0 only for e = 1 |
 | n₁n₂/(n₁ + n₂) | `pparallel`: (b₁a₂ + b₂a₁, b₁b₂), renormalised |
 | 1/n | `precip`: (b, a); the reciprocal of 0 stays 0, and the end is held one step before it (a = the smallest positive float) |
 
@@ -450,7 +451,9 @@ the neighbouring region's form, or |u| held at v/2).
 - `selfnorm_relation(li, lj, e1, e2, lr)` = a(ℓ_i − ℓ_j) + ℓ_r with a = (e1 − e2)/2: every node's
   relation to itself is the same (identity relator → n = 1, t = 0); the offset ℓ_r survives.
 - `translate(y, a, chart)` (n ↦ e^a·n; on `Tanh` it is t ⊕ tanh(a/2)) keeps the ends and moves the
-  reference; `scale_chart(y, e, chart)` (n ↦ n^e) keeps the reference, and e < 0 swaps the ends.
+  reference; `scale_chart(y, e, chart)` (n ↦ n^e) keeps the reference, and e < 0 turns towards the
+  reciprocal; the start n = 0 stays exactly at the start for every e ≠ 0 (the pseudo-inverse convention of
+  `recip`), and e = 0 gives 0⁰ = 1. `pscale` does the same on the pair, keeping values beyond what t can hold.
 - `exceed(y, lo, hi)`: how far a value left its interval — a sign that a relator is wrong.
 
 ## 7. Types as copies of one interval
@@ -624,7 +627,7 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    1000 桁の計算と比べ、どの領域の組でも入力と結果の丸めで避けられない誤差より小さい（float32・float64）。
 5. **複素数・分解型・二次代数** `PolarMap`・`SplitPolarMap`・`QuadPolarMap`: 大きさを行と座標で写し、位相はそのまま（分解型のラピディティは直線なので区間へ;
    光円錐 = 零因子は端へ）。二次代数の虚部は q の符号で楕円・双曲・放物に分かれる。
-6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮（負は端の入れ替え）、はみ出し `exceed`。
+6. **関係子** `relators`: 自己関係の正規化、座標の上の平行移動（端は動かず基準が動く; Tanh では t ⊕ tanh(a/2)）と伸縮 `scale_chart`（n^e; 負は逆数の向き。始まり 0 はどの e ≠ 0 でも始まりのまま = `recip` と同じ擬似逆、0⁰ = 1; 対の上の実数のべきは `pscale`）、はみ出し `exceed`。
 7. **型の作り方**: どの型も、一本の半開区間 s ∈ (0, 1]（1 に届き、0 には届かない）を写し、向きを決め、つないで作る。
    符号・指数 λ = [−1, 0) と (0, 1]（s そのものを ± の 2 本; 0 で向かい合い、どちらも 0 には届かない）・0 以上の量 n = (1 − s)/s ∈ [0, ∞)
    （s = 1 で 0 に届き、s → 0 で ∞ には届かない）・実数と log n = (−∞, 0] と [0, ∞)（n の 2 本を届く端 0 で貼り合わせる）・t = 1 − 2s ∈ [−1, 1)・

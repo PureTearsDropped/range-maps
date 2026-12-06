@@ -178,6 +178,19 @@ def precip(P):
     return _pair(xp, xp.where(zero, P[..., 0], P[..., 1]), xp.where(zero, P[..., 1], P[..., 0]))
 
 
+def pscale(P, e):
+    """n^e（e は任意の実数）を対の上で: e > 0 は (a^e, b^e) を割り直し（大きいほうで割ってからなのであふれない）、e < 0 は逆数のべき、e = 0 は 1（0⁰ = 1）。
+    割り算なしで端をちょうど保つ: 始まり 0 = (2, 0) は e ≠ 0 で始まりのまま（e < 0 は擬似逆: 0 の逆数は 0）。
+    n = 0 で滑らかなのは e = 1 だけ（|e| < 1 は傾きが無限大; 滑らかさが要るなら正の整数の ppow）。"""
+    xp = _xp(P)
+    if e == 0:
+        return _pair(xp, xp.ones_like(P[..., 0]), xp.ones_like(P[..., 1]))
+    if e < 0:
+        P, e = precip(P), -e
+    a, b = P[..., 0], P[..., 1]; m = _const(xp.maximum(a, b))
+    return _ratio(xp, (a / m) ** e, (b / m) ** e)
+
+
 def pdiv(P1, P2):
     """n₁/n₂（0 で割ると 0）。"""
     return pmul(P1, precip(P2))

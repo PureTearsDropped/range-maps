@@ -6,7 +6,9 @@
   どのノードも自分との関係が同じ（恒等の関係子なら n = 1 = 基準, t = 0）。関係子の定数 ℓ_r（ずれ）は残る。
 ・座標の上の関係子 = 共役:  T^c = φ ∘ T ∘ φ⁻¹（φ: x = log n → 座標）。合成は保たれる。
       平行移動 x → x + a（n を定数倍）: 端は動かない、基準が動く（Tanh では t ↦ t ⊕ tanh(a/2)）
-      伸縮 x → e·x（n^e）            : 基準は動かない。e > 0 なら端も動かず、e < 0 なら端が入れ替わる（否定 = 逆数）
+      伸縮 x → e·x（n^e）            : 基準は動かない。e > 0 なら端も動かず、e < 0 なら逆数の向き（終わりの方の値は始まりの方へ）。
+                                       始まりそのもの（n = 0）はどの e ≠ 0 でもちょうど始まりのまま（0^e = 0; e < 0 は擬似逆 a/0 = 0 で recip と同じ）、
+                                       e = 0 は 0⁰ = 1（どの値も基準に = 因子が抜ける）
 ・はみ出し: 関係子を通した値が、その量の区間から出た量 — 関係子の誤りの印。
 """
 from ._backend import _xp, _clip
@@ -33,8 +35,16 @@ def translate(y, a, chart=_T):
 
 
 def scale(y, e, chart=_T):
-    """座標 chart の上の「x → e·x」（n^e）。e = −1 は否定（端が入れ替わる）。"""
-    return chart.conjugate(lambda x: e * x)(y)
+    """座標 chart の上の「x → e·x」（n^e）。e = −1 は否定（逆数）。
+    始まり（n = 0）はどの e ≠ 0 でもちょうど始まりのまま: x = log n を経由すると、始まりの手前に切り詰めた x から計算するので、
+    正の e では 0 にちょうど戻らず（e = ½ で n ≈ 7·10⁻⁹）、負の e では終わりの一つ手前（n ≈ 10¹⁶）に飛んで recip（0 の逆数は 0）と食い違っていた。
+    e = 0 は 0⁰ = 1（どの値も基準）。対の上で端をちょうど保つ実数のべきは ops.pscale。"""
+    xp = _xp(y); out = chart.conjugate(lambda x: e * x)(y)
+    start = chart.ends[0]
+    if start is None:
+        return out
+    at = (y == start) & (xp.asarray(e) != 0) if xp.__name__ != 'torch' else (y == start) & (xp.as_tensor(e) != 0)
+    return xp.where(at, xp.ones_like(out) * start, out)
 
 
 def exceed(y, lo=-1.0, hi=1.0):

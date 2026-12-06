@@ -678,6 +678,26 @@ def test_signed_precision_and_smooth():
 
 
 
+def test_scale_chart_start_and_pscale():
+    """n^e: 始まり n = 0 はどの e ≠ 0 でもちょうど始まり（e < 0 は recip と同じ擬似逆）・e = 0 は 0⁰ = 1・対の上の実数のべきは遠い値も保つ。"""
+    t = rm.t_of_n(np.array([0.0, 0.25, 4.0]))
+    for e in (-1.0, -0.5, 0.5, 2.0):
+        n = rm.n_of_t(rm.scale_chart(t, e))
+        assert n[0] == 0 and np.allclose(n[1:], np.array([0.25, 4.0]) ** e, rtol=1e-12), (e, n)
+    assert np.array_equal(rm.scale_chart(t, -1.0), rm.recip(t)) or np.allclose(rm.scale_chart(t, -1.0), rm.recip(t), atol=1e-15)
+    assert np.allclose(rm.n_of_t(rm.scale_chart(t, 0.0)), 1.0)
+    for c in rm.charts.ALL[:3]:                                                                       # どの座標でも始まりのまま
+        y0 = c.forward(np.array([-np.inf]))
+        for e in (-1.0, 0.5):
+            assert rm.scale_chart(y0, e, c)[0] == y0[0], (c.name, e)
+    n = np.array([0.0, 1e-300, 0.25, 4.0, 1e300]); P = rm.pair_of_n(n)
+    for e in (-1.0, -0.5, 1 / 3, 0.5):
+        Q = rm.pscale(P, e); m = Q[..., 1] / Q[..., 0]
+        assert m[0] == 0 and np.allclose(m[1:], n[1:] ** e, rtol=1e-13), (e, m)
+    assert np.allclose(rm.pscale(P, 0.0), 1.0)
+    assert np.array_equal(rm.pscale(P, 2.0), rm.ppow(P, 2)) or np.allclose(rm.pscale(P, 2.0), rm.ppow(P, 2), rtol=1e-15)
+
+
 def test_sv_log():
     """log n を大きさ |log n| と向き（±e₀）の組で: 2 atanh t と一致・逆数は向きの入れ替え・exp で戻る・積は和・射影の形から遠い値も・滑らか。"""
     R = np.random.default_rng(16); eps = np.finfo(float).eps
