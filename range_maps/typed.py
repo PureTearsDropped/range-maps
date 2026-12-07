@@ -6,6 +6,8 @@
       Real      (−∞, ∞)（0 に届く, ±∞ は開）          符号 + 入れ替えの印 + 0 以上の対 (s, k, p, q)（real）
       Circle    円（輪; 開いた点なし, 基準方向 1, i, −1, −i）  象限の番号と対 (q, (c, s))（circle）
       Sign      [−1, 0) ∪ (0, 1]（±1 に届き 0 は開）   λ（指数・重み）
+      Refutable / Verifiable  反証型 [偽, 真)・確証型 [真, 偽)（座標 t, 符号つきの読みで [−1, 0)・(0, 1]）  docs §7
+      Statistic (−1, 1)（両端とも開）              確からしさの度合い s = 2p − 1（AND・OR なし）
 
   演算（+ − × ÷）は型の組が定義されているときだけ: Size と Size（積・比・和・並列は Size のメソッド）、Real と Real、Circle × Circle（回転）・Circle ÷ Circle、
   Sign × Sign。黙って変換するのは、ちょうど埋め込める Size → Real だけ（Size と Real を混ぜると Real）。それ以外の組（Circle + Real・Circle × Real など）は TypeError。
@@ -257,6 +259,17 @@ class _Truth(_Typed):
         """届く端に届いたか（反証型なら偽が確定, 確証型なら真が確定）。"""
         return self.t == -1
 
+    def signed(self):
+        """符号つきの読み（偽 = −1・真 = +1 の一本の線; docs §7.7）: 反証型は s = −(1 − t)/2 ∈ [−1, 0)、確証型は s = +(1 − t)/2 ∈ (0, 1]。
+        届く端が ∓1（n = 0）、何も見ていない基準 t = 0 が ∓1/2、開いた向き t → 1 が 0 に寄る（s = ∓1/(1 + n)）。
+        否定（型の入れ替え, t はそのまま）はこの読みでは符号の反転。値は表示と受け渡し用で、⊕・⊞ は座標 t の上で計算する。"""
+        h = (1 - self.t) / 2
+        return -h if isinstance(self, Refutable) else h
+
+    def as_sign(self):
+        """符号つきの読みを符号型 Sign（[−1, 0) ∪ (0, 1]）の値として。"""
+        return Sign(self.signed())
+
 
 class Refutable(_Truth):
     """反証型 [偽, 真): 偽に届く（t = −1）、真には届かない（開いた向き）。全称の命題（反例一つで偽が確定）。AND = ⊕（偽を吸い込む）・OR = ⊞（偽が単位元）。"""
@@ -266,6 +279,44 @@ class Refutable(_Truth):
 class Verifiable(_Truth):
     """確証型 [真, 偽): 真に届く（t = −1）、偽には届かない（開いた向き）。存在の命題（例一つで真が確定）。OR = ⊕（真を吸い込む）・AND = ⊞（真が単位元）。"""
     kind = 'Verifiable'; absorb = 'or'
+
+
+def truth_of_sign(s):
+    """符号つきの読み s から真偽値の型へ（signed の逆）: 全部 s < 0 なら反証型 t = 1 + 2s、全部 s > 0 なら確証型 t = 1 − 2s。
+    符号が混ざった配列は一つの型にならないので TypeError（0 は開いた点で届かない）。"""
+    if isinstance(s, Sign): s = s.lam
+    if bool((s < 0).all()) and bool((s >= -1).all()): return Refutable(1 + 2 * s)
+    if bool((s > 0).all()) and bool((s <= 1).all()): return Verifiable(1 - 2 * s)
+    raise TypeError('truth_of_sign: 全部 [−1, 0)（反証型）か全部 (0, 1]（確証型）のときだけ（混ざると一つの型にならない; docs §7.7）')
+
+
+class Statistic(_Typed):
+    """統計型 s ∈ (−1, 1)（両端とも開: 偽にも真にも届かない; docs §7.7）。確からしさの度合いだけを持ち、何も確定しない。
+    確率 p ∈ (0, 1) とは s = 2p − 1 で行き来する（softmax・シグモイドの出力はこの型）。
+    AND・OR は持たない（届く端がないので吸い込みも単位元も決まらない）。否定 ~s = −s（p ↔ 1 − p）。
+    真偽値の型と合わせるときは、届く端を持つ型（反証型・確証型・その貼り合わせ）が範囲を決め、統計型はその中で選ぶ順位だけを与える。"""
+    kind = 'Statistic'
+
+    def __init__(self, s):
+        xp = _xp(s)
+        if bool((xp.abs(s) >= 1).any()):
+            raise ValueError('統計型は (−1, 1)（±1 は開いた端で届かない）')
+        self.s = s
+
+    @classmethod
+    def of_prob(cls, p):
+        """確率 p ∈ (0, 1) から（s = 2p − 1）。"""
+        return cls(2 * p - 1)
+
+    def prob(self): return (1 + self.s) / 2
+
+    def value(self): return self.s
+
+    def __invert__(self): return Statistic(-self.s)
+
+    def _no_logic(self, o):
+        raise TypeError('統計型は AND・OR を持たない（届く端がない; 範囲を決めるのは反証型・確証型, docs §7.7）')
+    __and__ = __or__ = __rand__ = __ror__ = _no_logic
 
 
 def implies(p, q):

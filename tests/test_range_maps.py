@@ -1444,6 +1444,36 @@ def test_truth_types_against_observation():
         except TypeError: pass
 
 
+def test_truth_signed_reading_and_statistic():
+    """符号つきの読み（反証型 [−1, 0)・確証型 (0, 1]）と統計型 (−1, 1)（docs §7.7）。"""
+    import torch
+    R = np.random.default_rng(1); t = np.concatenate([R.uniform(-1, 1, 1000), [-1.0, 0.0, np.nextafter(1.0, 0.0)]])
+    P, V = rm.Refutable(t), rm.Verifiable(t)
+    sp, sv = P.signed(), V.signed()
+    assert np.all((sp >= -1) & (sp < 0)) and np.all((sv > 0) & (sv <= 1))
+    assert np.array_equal(sp == -1, P.reached()) and np.array_equal(sv == 1, V.reached())       # 届く端 ⇔ ∓1
+    assert sp[-2] == -0.5 and sv[-2] == 0.5                                                       # 何も見ていない基準 = ∓1/2
+    assert np.array_equal((~P).signed(), -sp) and np.array_equal((~V).signed(), -sv)              # 否定 = 符号の反転
+    n = (1 + t[:-1]) / (1 - t[:-1]); assert np.allclose(sp[:-1], -1 / (1 + n))                   # s = ∓1/(1 + n)
+    for X in (P, V):                                                                              # 逆: 型も座標も戻る
+        Y = rm.truth_of_sign(X.as_sign()); assert Y.kind == X.kind and np.allclose(Y.t, X.t, atol=1e-15)
+    for X, Q in ((P, rm.Refutable(t[::-1].copy())), (V, rm.Verifiable(t[::-1].copy()))):           # AND・OR の結果も同じ側に留まる
+        for Z in (X & Q, X | Q): assert np.all(np.sign(Z.signed()) == np.sign(X.signed()[0]))
+    for bad in (np.array([-0.5, 0.5]), np.array([0.0]), np.array([-1.5])):
+        try: rm.truth_of_sign(bad); raise AssertionError('型の誤りにならない')
+        except TypeError: pass
+    tt = torch.tensor(t[:-1], requires_grad=True); rm.Verifiable(tt).signed().sum().backward()
+    assert torch.allclose(tt.grad, torch.full_like(tt, -0.5))
+    p = R.uniform(0.001, 0.999, 1000); S = rm.Statistic.of_prob(p)
+    assert np.allclose(S.prob(), p) and np.all(np.abs(S.value()) < 1) and np.allclose((~S).prob(), 1 - p)
+    for bad in (lambda: rm.Statistic(np.array([1.0])), lambda: rm.Statistic.of_prob(np.array([0.0]))):
+        try: bad(); raise AssertionError('値の誤りにならない')
+        except ValueError: pass
+    for bad in (lambda: S & S, lambda: S | P, lambda: P & S):
+        try: bad(); raise AssertionError('型の誤りにならない')
+        except TypeError: pass
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:
