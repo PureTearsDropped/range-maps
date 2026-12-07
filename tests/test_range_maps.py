@@ -852,6 +852,15 @@ def test_real_glued_pieces():
     assert rm.re_compare(me, one(0.0))[0] == -1 and rm.re_compare(one(-1e-300), me)[0] == -1     # −ε は 0 のすぐ下（どの負の数よりも上）
 
 
+def test_real_seam_gradient():
+    """継ぎ目（0）での勾配: 0 は [0, 1) の届く始まりなので、その側の傾きが通る（|·| だと 0 になっていた）。x(x + 1) の勾配 = 2x + 1 を全点で。"""
+    import torch
+    x = torch.tensor([0.0, -1.0, 2.0, -0.5, -2.0, 0.3, 1e-200, -1e200], dtype=torch.float64, requires_grad=True)
+    R = rm.re_of(x); y = rm.re_value(rm.re_mul(R, rm.re_add(R, rm.re_of(torch.ones_like(x)))))
+    y.sum().backward()
+    assert torch.allclose(x.grad[:7], 2 * x.detach()[:7] + 1) and torch.allclose(y.detach()[:6], (x * (x + 1)).detach()[:6])
+
+
 def test_real_type():
     """実数 = 符号 + 入れ替えの印 + 0 以上の対: 和・差（打ち消しを誤差なしの積で）・積・比・大小・逆数・0 は 1 点・規則は一つ。正確な分数と比べる。"""
     from fractions import Fraction as Fr

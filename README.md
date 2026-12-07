@@ -615,7 +615,7 @@ of the same n are multiplied, do leave the set.
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 60 checks (incl. glued real pieces, the folded reading, float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
+python tests/test_range_maps.py   # 61 checks (incl. glued real pieces, the gradient at the seam, the folded reading, float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)

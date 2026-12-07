@@ -74,9 +74,15 @@ def _ND(R):
     return xp.where(out, q, p), xp.where(out, p, q)
 
 
+def _mag(xp, d):
+    """大きさ |d| を d × (d < 0 なら −1・それ以外 +1) で（値は同じ）。継ぎ目 d = 0 では、0 が属する区間 [0, 1) の側の傾き +1 が通る
+    （|·| だと継ぎ目で左右の傾きが打ち消し合い、どちらの区間でもない 0 になる）。"""
+    return d * xp.where(d < 0, -xp.ones_like(d), xp.ones_like(d))
+
+
 def re_of(x):
     """float → (s, k, p, q)。内側 (|x|, 1)・外側 (1, |x|) を 2 のべきで割り直すだけ（割り算なし）。0（−0 も）は s = 0 の 1 点、±∞ は届いた ∞、NaN は未決定。"""
-    xp = _xp(x); a = xp.abs(x); one = xp.ones_like(a); zero = xp.zeros_like(a)
+    xp = _xp(x); a = _mag(xp, x); one = xp.ones_like(a); zero = xp.zeros_like(a)
     s = _i8(xp, xp.sign(xp.where(a == a, x, zero)))
     inf = xp.isinf(a); nan = a != a
     N = xp.where(inf, one, xp.where(nan, zero, a)); D = xp.where(inf | nan, zero, one)
@@ -152,7 +158,7 @@ def re_add(X, Y):
     Ns = a + b
     d = _B._sum_c([a, -b, ea, -eb]); sd = xp.sign(d)
     sdi = sd.to(xp.int8) if xp.__name__ == 'torch' else sd.astype(np.int8)
-    N = xp.where(same, Ns, xp.abs(d)); s = xp.where(same, s1, s1 * sdi)
+    N = xp.where(same, Ns, _mag(xp, d)); s = xp.where(same, s1, s1 * sdi)
     R = _make(xp, s, N, D1 * D2)
     i1, i2 = _inf(X), _inf(Y)
     R = _sel(xp, i1 & i2 & ~same, _make(xp, s1, xp.zeros_like(N1), xp.zeros_like(D1)), R)      # −∞ + ∞ = 未決定
