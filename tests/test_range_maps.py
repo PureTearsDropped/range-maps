@@ -803,22 +803,53 @@ def test_angle_reduction():
 
 
 def test_real_folded():
-    """実数の折り返しの読み（型は半開区間の 4 本のまま）: 折り返した大きさ m・逆数は印だけ・符号反転は s だけ・0 は 1 点・|x| = 1 はどちらの印でも同じ値。"""
+    """実数の折り返しの読み: 折り返した大きさ m・逆数は印だけ・符号反転は s だけ・0 は 1 点（s = 0, −0 も）・|x| = 1 はどちらの印でも同じ値。"""
     from range_maps import re_of, re_folded, re_recip, re_neg, re_value
     x = np.array([0.0, -0.0, 1.0, -1.0, 0.25, 4.0, -0.5, -2.0, 1e-300, 1e300])
     s, k, m = re_folded(re_of(x))
-    assert m[0] == 0 and m[1] == 0 and s[1] == 1                                         # 0 は 1 点（−0 も同じ）
+    assert m[0] == 0 and m[1] == 0 and s[0] == 0 and s[1] == 0                         # 0 は 1 点（−0 も同じ）
     nz = x != 0
-    assert ((m[nz] > 0) & (m[nz] <= 1)).all() and (m[2:4] == 1).all() and (k[2:4] == 1).all()   # ±1 は外側として持つ
+    assert ((m[nz] > 0) & (m[nz] <= 1)).all() and (m[2:4] == 1).all() and k[2] == 1 and k[3] == 0   # 1 は [1, ∞)・−1 は [−1, 0)
     assert np.allclose(m[nz], np.minimum(np.abs(x[nz]), 1 / np.abs(x[nz])), rtol=1e-15)
     s2, k2, m2 = re_folded(re_recip(re_of(x)))
     assert (m2 == m).all() and (s2 == s).all()                                           # 逆数は印だけ（m・符号はそのまま）
     assert ((k2 != k) | (m == 1) | (m == 0)).all()
     s3, k3, m3 = re_folded(re_neg(re_of(x)))
-    assert (m3 == m).all() and (k3 == k).all() and (s3[nz] == -s[nz]).all()              # 符号反転は s だけ
+    assert (m3 == m).all() and (k3 == k).all() and (s3 == -s).all()                      # 符号反転は s だけ
     one_in = (np.int8([1]), np.int8([0]), np.array([1.0]), np.array([1.0]))
     one_out = (np.int8([1]), np.int8([1]), np.array([1.0]), np.array([1.0]))
     assert re_value(one_in)[0] == re_value(one_out)[0] == 1.0                             # |x| = 1 はどちら側として持っても同じ値
+
+
+def test_real_glued_pieces():
+    """実数 = 半開の値域の張り合わせ [−∞, −1)・[−1, 0)・[0, 1)・[1, ∞)（各値の表し方は 1 通り; ユーザ 2026-12-08）。
+    −∞ に届く・−ε は [−1, 0) の開いた終わり（下からの 0）。符号反転は順序を逆にして型の向きを入れ替える（+∞ に届く型, +ε）・2 回で元に戻る。
+    逆数は区間の中身の入れ替え: 0 → 0（擬似逆）・±1 → ±1・−∞ ↔ −ε。計算は共通の形 N/D で、端の行き先は式から（∞ + 有限 = ∞・−∞ + ∞ と ∞·0 は未決定）。"""
+    v = lambda R: rm.re_value(R)
+    x = np.array([-np.inf, -2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0])
+    R = rm.re_of(x)
+    assert list(R[1]) == [1, 1, 0, 0, 0, 0, 1, 1]                                        # −1 は内側（[−1, 0)）・1 は外側（[1, ∞)）
+    assert list(R[0]) == [-1, -1, -1, -1, 0, 1, 1, 1]
+    me = rm.re_recip(rm.re_of(np.array([-np.inf])))                                      # 1/(−∞) = −ε
+    assert me[0][0] == -1 and me[1][0] == 0 and me[2][0] == 0 and me[3][0] > 0 and v(me)[0] == 0
+    assert v(rm.re_recip(me))[0] == -np.inf                                              # 1/(−ε) = −∞
+    assert v(rm.re_recip(rm.re_of(np.array([0.0]))))[0] == 0                             # 1/0 = 0（擬似逆）
+    assert np.array_equal(v(rm.re_recip(rm.re_recip(R))), x)                              # 逆数 2 回で元に戻る
+    assert np.array_equal(v(rm.re_neg(rm.re_neg(R))), x)                                  # 符号反転 2 回で元に戻る
+    assert v(rm.re_neg(rm.re_of(np.array([-np.inf]))))[0] == np.inf                       # −(−∞) = +∞（反転した型の届いた端）
+    pe = rm.re_neg(me); assert pe[0][0] == 1 and v(rm.re_recip(pe))[0] == np.inf            # +ε ↔ +∞
+    assert list(rm.re_neg(R)[1]) == list(R[1])                                            # 反転した型では 1 が内側（(0, 1]）・−1 が外側
+    one = lambda a: rm.re_of(np.array([a]))
+    assert v(rm.re_add(one(-np.inf), one(5.0)))[0] == -np.inf                             # −∞ + 有限 = −∞
+    assert v(rm.re_sub(one(3.0), one(-np.inf)))[0] == np.inf                              # 有限 − (−∞) = +∞（反転した型へ）
+    assert np.isnan(v(rm.re_add(one(-np.inf), one(np.inf)))[0])                           # −∞ + ∞ = 未決定
+    assert np.isnan(v(rm.re_mul(one(-np.inf), one(0.0)))[0])                              # ∞·0 = 未決定
+    assert v(rm.re_mul(one(-np.inf), one(-2.0)))[0] == np.inf
+    assert v(rm.re_add(me, one(2.0)))[0] == 2.0 and rm.re_add(me, pe)[0][0] == 0            # ε は有限に吸われる・ε − ε = 0
+    assert rm.re_mul(me, one(3.0))[0][0] == -1 and v(rm.re_mul(me, one(3.0)))[0] == 0       # −ε·3 = −ε
+    assert v(rm.re_div(one(1.0), me))[0] == -np.inf and v(rm.re_div(one(1.0), one(0.0)))[0] == 0   # ε で割ると ∞・0 で割ると 0
+    assert list(rm.re_compare(rm.re_of(np.array([-1.0, 0.0, 2.0])), rm.re_of(np.array([-1.0, 1.0, 1.0])))) == [0, -1, 1]
+    assert rm.re_compare(me, one(0.0))[0] == -1 and rm.re_compare(one(-1e-300), me)[0] == -1     # −ε は 0 のすぐ下（どの負の数よりも上）
 
 
 def test_real_type():
@@ -838,7 +869,7 @@ def test_real_type():
         assert np.all(Z[2] <= Z[3])                                                            # p ≤ q（比は [0, 1]）
         for k in range(0, N, 2):
             ex = g(exact(X, k), exact(Y, k)); got = exact(Z, k)
-            if ex == 0: assert got == 0 and Z[0][k] == 1, (f.__name__, k); continue
+            if ex == 0: assert got == 0 and Z[0][k] == 0, (f.__name__, k); continue                  # 0 は s = 0 の 1 点
             if Fr(1e-290) < abs(ex) < Fr(1e290): assert abs(got / ex - 1) <= eps, (f.__name__, k)
     a, b, c = (rm.re_of(R.normal(size=400) * 10.0 ** R.uniform(-20, 20, 400)) for _ in range(3))      # 連ねても x 自身は相対精度（打ち消しのない式）
     Z = rm.re_mul(rm.re_add(rm.re_mul(a, a), rm.re_mul(b, b)), rm.re_recip(rm.re_add(rm.re_mul(c, c), rm.re_of(np.ones(400)))))
@@ -850,7 +881,7 @@ def test_real_type():
         u, w = exact(X, k), exact(Y, k); assert ((u > w) - (u < w)) == cmp[k]
     v = rm.re_value(rm.re_recip(rm.re_of(np.array([-4.0, 0.0, 0.5, 1.0])))); assert v.tolist() == [-0.25, 0.0, 2.0, 1.0]
     assert rm.re_value(rm.re_div(rm.re_of(np.array([3.0])), rm.re_of(np.array([0.0]))))[0] == 0                # 0 で割ると 0
-    assert rm.re_value(rm.re_neg(rm.re_of(np.array([0.0]))))[0] == 0 and rm.re_neg(rm.re_of(np.array([0.0])))[0][0] == 1   # 0 は 1 点
+    assert rm.re_value(rm.re_neg(rm.re_of(np.array([0.0]))))[0] == 0 and rm.re_neg(rm.re_of(np.array([0.0])))[0][0] == 0   # 0 は 1 点（s = 0）
     for dt in (np.float16, np.float32, np.float64):                                              # 指数の範囲の端まで（外部の独立測定の指摘: 大きな値どうしの和で
         fi = np.finfo(dt); e2 = float(fi.eps); hi = 0.9 * np.log10(float(fi.max)); n = 600        # D₁D₂ がアンダーフローし x − x が NaN・大小(X, X) が 1 だった）
         a = (R.choice([-1, 1], n) * 10.0 ** R.uniform(-hi, hi, n)).astype(dt); b = (R.choice([-1, 1], n) * 10.0 ** R.uniform(-hi, hi, n)).astype(dt)

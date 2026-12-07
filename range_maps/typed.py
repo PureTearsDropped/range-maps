@@ -91,7 +91,7 @@ class Size(_Typed):
 
 # ---------------------------------------------------------------- 実数
 class Real(_Typed):
-    """実数 (−∞, ∞)（0 に届く・±∞ は開）。中身は (s, k, p, q)（real: 符号 + 入れ替えの印 + 0 以上の対）。"""
+    """実数 [−∞, ∞) = 半開の値域の張り合わせ [−∞, −1)・[−1, 0)・[0, 1)・[1, ∞)（−∞ に届く・+∞ は開; 符号反転で向きの逆な型 (−∞, ∞] へ）。中身は (s, k, p, q)（real: 符号 + 入れ替えの印 + 0 以上の対）。"""
     kind = 'Real'
 
     def __init__(self, R): self.R = R
@@ -167,7 +167,7 @@ def size_to_real(x):
     """Size → Real（ちょうど埋め込める）: 対 (a, b)（n = b/a）をそのまま (N, D) = (b, a) に。"""
     if not isinstance(x, Size): raise TypeError('size_to_real は Size だけ')
     a, b = _tp._pair(x.P); xp = _xp(a)
-    one = xp.ones_like(a); s = one.to(xp.int8) if xp.__name__ == 'torch' else one.astype(np.int8)
+    one = xp.where(b > 0, xp.ones_like(a), xp.zeros_like(a)); s = one.to(xp.int8) if xp.__name__ == 'torch' else one.astype(np.int8)   # 0 は s = 0 の 1 点
     return Real(_re._make(xp, s, b, a))
 
 

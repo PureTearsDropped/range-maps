@@ -449,9 +449,14 @@ the neighbouring region's form, or |u| held at v/2).
 
 ### Real numbers (`real`)
 
-A real number (−∞ open, 0 reached, +∞ open) is a sign s, a swap flag k and a non-negative pair (p : q),
-p ≤ q: inside (|x| < 1) |x| = p/q, outside (|x| ≥ 1) the two are swapped and |x| = q/p — the pieces
-(−∞, −1], (−1, 0], [0, 1), [1, ∞). The ratio always lies in [0, 1], and q is brought to [½, 1) by a power
+A real number is half-open ranges glued end to start, [−∞, −1), [−1, 0), [0, 1), [1, ∞) = [−∞, ∞): each piece is
+a copy of [0, 1) (start reached, end not), so no value has two forms; −∞ is reached, +∞ is not, and the open end of
+[−1, 0) (0 approached from below) is held as −ε. Negation reverses the order and so the openness: it moves to the
+mirrored type (−∞, −1], (−1, 0], (0, 1], (1, ∞] (+∞ reached, +ε), and twice gives back the value. The reciprocal
+swaps the insides of the pieces within the type: 0 → 0 (pseudo-inverse), ±1 → ±1, −∞ ↔ −ε. All operations run on
+one common form |x| = N/D, and where an end goes follows from the formula (∞ + finite = ∞, finite − (−∞) = +∞,
+−∞ + ∞, ∞·0 and ∞·ε undetermined; ε is absorbed by finite values, ε − ε = 0). A value is a sign s (0 for zero), a
+swap flag k and a non-negative pair (p : q), p ≤ q: inside |x| = p/q, outside the two are swapped and |x| = q/p. The ratio always lies in [0, 1], and q is brought to [½, 1) by a power
 of two (no rounding), so x itself is held at relative precision everywhere: near 0 by p, near ±∞ by the
 swapped p. The pair is kept with its geometric mean near 1 (p ≤ 1 ≤ q, by shifting exponents), which survives the swap, so no intermediate product of a representable result underflows
 or overflows (bringing q to [½, 1) instead made D₁D₂ underflow in sums of large values — x − x of a large x
@@ -610,7 +615,7 @@ of the same n are multiplied, do leave the set.
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 58 checks (incl. float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
+python tests/test_range_maps.py   # 60 checks (incl. glued real pieces, the folded reading, float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -769,12 +774,12 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    積の前に二つの数の倍率をまとめて決める（積はどれも X の成分 × Y の成分なので合計だけが効く）: 小さい成分どうしの積がアンダーフローしない所まで上げ、v₁v₂ ≤ 2^(maxexp − 3) は守る（対は a + b = 2v・|u| ≤ v/2 なので、どの積と和も 6.75v₁v₂ 以下）。同じ値を違う倍率で表した数を掛けても結果が同じになり、float の範囲よりずっと小さい距離（u は正規数・v が大きい）も保てる。
    保証する範囲: u が正規数で v₁v₂ ≤ 2^(maxexp − 3) のとき誤差は eps の数倍以内。いちばん端（u が最小の非正規数で有効なビットが 1〜数個・v が範囲の上限近く）では、結果が表せても v₁v₂ を範囲に収めるため縮めた分のビットを失うことがある（IEEE の非正規数と同じく、もともと相対精度の少ない帯）。
    1000 桁の計算と比べ、どの領域の組でも入力と結果の丸めで避けられない誤差より小さい（float32・float64）。
-   **実数** `real`: 型は −∞（開）・0（届く）・+∞（開）。符号 s・入れ替えの印 k・0 以上の対 (p : q)（p ≤ q）で持つ: 内側 |x| < 1 は |x| = p/q、外側 |x| ≥ 1 は入れ替えて
-   |x| = q/p（区切り (−∞, −1]・(−1, 0]・[0, 1)・[1, ∞)）。比はいつも [0, 1] で、対は保存するときに 2 のべきで幾何平均を 1 の近く（p ≤ 1 ≤ q）にそろえる（入れ替えても変わらない; 回路なら指数の差 1 つと仮数 2 つで持てて処理はいらない）ので、表せる結果の途中の積はアンダーフローもオーバーフローもしない
+   **実数** `real`: 型は半開の値域の張り合わせ [−∞, −1)・[−1, 0)・[0, 1)・[1, ∞)（どれも [0, 1) の写し; 同じ値は 1 通り; −∞ に届き +∞ は開く; [−1, 0) の開いた終わりは −ε）。符号反転は順序を逆にするので型の向きも逆（+∞ に届き +ε を持つ型へ; 2 回で元に戻る）、逆数は型の中で区間の中身の入れ替え（0 → 0・±1 → ±1・−∞ ↔ −ε）、計算は共通の形 N/D で端の行き先は式から（−∞ + ∞・∞·0 は未決定）。符号 s・入れ替えの印 k・0 以上の対 (p : q)（p ≤ q）で持つ: 内側 |x| < 1 は |x| = p/q、外側 |x| ≥ 1 は入れ替えて
+   |x| = q/p。比はいつも [0, 1] で、対は保存するときに 2 のべきで幾何平均を 1 の近く（p ≤ 1 ≤ q）にそろえる（入れ替えても変わらない; 回路なら指数の差 1 つと仮数 2 つで持てて処理はいらない）ので、表せる結果の途中の積はアンダーフローもオーバーフローもしない
    （q を [½, 1) にそろえる形だと大きな値どうしの和で D₁D₂ がアンダーフローして x − x が NaN に、下の端で p が非正規数に落ちていた: 外部の独立測定の指摘）。x 自身をどこでも相対精度で持つ。
    演算規則は一つ: |x| = N/D と読み（内側 (p, q)・外側 (q, p)）、積 (N₁N₂, D₁D₂)・比 (N₁D₂, D₁N₂)・同じ符号の和 (N₁D₂ + N₂D₁, D₁D₂)・違う符号の和
    (|N₁D₂ − N₂D₁|, D₁D₂)（差は誤差なしの積で）を作り、(小さい方 : 大きい方) と印で持つ。内側と外側で式が同じなので、境目 |x| ≈ 1 の判定を誤っても値も精度も
-   変わらない（正確な判定はいらない）。符号反転は s・逆数は k の反転（0 は 0・|x| = 1 は外側のまま）・0 で割ると 0・0 は 1 点・∞ には届かない。正確な分数と比べて
+   変わらない（正確な判定はいらない）。符号反転は s・逆数は k の反転・0 で割ると 0・0 は 1 点（s = 0）。正確な分数と比べて
    1 回の和・差・積は 0.5 eps 以内（打ち消しのそばも; float16・32・64 の指数の範囲の 90% まで広げても, 正規数の結果で和・差・積・比とも 0.5 eps 以内）、打ち消しのない
    6 回の演算の連なりで 1.4 eps 以内、大小の誤り 0、|x| を射影の 3 領域の形で持つ版より約 10 倍速い
    （その版は x − 1 も相対精度で持ったが、それは 1 が基準の量の性質で triproj に任せる）。比は float の範囲のほぼ 2 乗まで（読み出しは float の範囲）。`tp_diff` はその 3 領域の形の差（対の成分は (v, w) の
