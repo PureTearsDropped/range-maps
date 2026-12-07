@@ -481,9 +481,9 @@ operation is defined only for the pairs of types it belongs to; anything else is
 form and `Sign` [−1, 0) ∪ (0, 1] the exponent or weight λ. The truth-value types `Refutable` [false, true) and
 `Verifiable` [true, false) (§7 of the document) also read on one signed line with false = −1 and true = +1: `signed()`
 gives [−1, 0) for the refutable type and (0, 1] for the verifiable type (negation flips the sign; `as_sign` and
-`truth_of_sign` convert to and from `Sign`), and `Statistic` (−1, 1) is a degree of likelihood with both ends open
-(s = 2p − 1, the output of a softmax or sigmoid): it has no AND or OR, and only orders choices within the range the
-truth-value types decide. +, −, ×, ÷ work within `Size`, within `Real`,
+`truth_of_sign` convert to and from `Sign`), and `Statistic` [−1, 1) is a degree of likelihood (s = 2p − 1, p ∈ [0, 1)):
+−1 is "never happens", reached only from a refutation (`excluding`; a softmax or sigmoid stays inside), and +1, "always
+happens", is never reached. It has no AND or OR, and only orders choices within the range the truth-value types decide. +, −, ×, ÷ work within `Size`, within `Real`,
 × and ÷ within `Circle` (rotation) and × within `Sign`; the only silent conversion is the exact embedding
 `Size` → `Real`, and the difference of two `Size` values is a `Real`. Everything that changes the type is
 an explicit function: `log` (Size → Real), `exp` (Real → Size, never reaching 0), `real_abs`,
@@ -780,7 +780,7 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    （その版は x − 1 も相対精度で持ったが、それは 1 が基準の量の性質で triproj に任せる）。比は float の範囲のほぼ 2 乗まで（読み出しは float の範囲）。`tp_diff` はその 3 領域の形の差（対の成分は (v, w) の
    一次式なので D・A は 4 つの積の整数係数の和; 誤差なしに分けて補正つきで足す, 1.35 eps）。
    **型つきの値** `typed`: 値と一緒に型（下限・基準・上限と開閉, 7）を持ち、型の組が定義されていない演算は TypeError。`Size`（[0, ∞), 射影の 3 領域の形）・
-   `Real`（入れ替えの形）・`Circle`（象限の形）・`Sign`（[−1, 0) ∪ (0, 1], 指数・重み）。真偽値の型 `Refutable`・`Verifiable`（7）は、偽 = −1・真 = +1 の一本の線でも読める: `signed()` で反証型は [−1, 0)、確証型は (0, 1]（否定は符号の反転; `as_sign`・`truth_of_sign` で `Sign` と行き来）。`Statistic`（(−1, 1), 両端とも開）は確からしさの度合い（s = 2p − 1, softmax・シグモイドの出力）で、AND・OR を持たず、真偽値の型が決めた範囲の中で選ぶ順位だけを与える。+ − × ÷ は Size どうし・Real どうし、× ÷ は Circle どうし（回転）、× は Sign
+   `Real`（入れ替えの形）・`Circle`（象限の形）・`Sign`（[−1, 0) ∪ (0, 1], 指数・重み）。真偽値の型 `Refutable`・`Verifiable`（7）は、偽 = −1・真 = +1 の一本の線でも読める: `signed()` で反証型は [−1, 0)、確証型は (0, 1]（否定は符号の反転; `as_sign`・`truth_of_sign` で `Sign` と行き来）。`Statistic`（[−1, 1), p ∈ [0, 1)）は確からしさの度合い（s = 2p − 1）で、−1 は「決して起こらない」（反証から `excluding` で置いたときだけ届く; softmax・シグモイドの出力は中に留まる）、+1 の「必ず起こる」には届かない。AND・OR を持たず、真偽値の型が決めた範囲の中で選ぶ順位だけを与える。+ − × ÷ は Size どうし・Real どうし、× ÷ は Circle どうし（回転）、× は Sign
    どうしだけ。黙って変換するのはちょうど埋め込める Size → Real だけ（Size の差は Real）。型を変えるのは関数で明示: `log`・`exp`（0 に届かない）・`real_abs`・
    `size_to_real`・`power`（Size ** Sign）・`to_circle`（ラジアン → 円: 縮小はここ）・`arg`。円 + 実数は止める。cos・sin は単独では出さない: 一つの向きの 2 つの座標で、
    片方だけだと θ と −θ の区別が消え、±1 のそばでは角度のずれが値に埋もれる（1 − cos の打ち消し・丸めた cos からの acos）。向きは円のまま計算し、普通の float は

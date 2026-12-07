@@ -7,7 +7,7 @@
       Circle    円（輪; 開いた点なし, 基準方向 1, i, −1, −i）  象限の番号と対 (q, (c, s))（circle）
       Sign      [−1, 0) ∪ (0, 1]（±1 に届き 0 は開）   λ（指数・重み）
       Refutable / Verifiable  反証型 [偽, 真)・確証型 [真, 偽)（座標 t, 符号つきの読みで [−1, 0)・(0, 1]）  docs §7
-      Statistic (−1, 1)（両端とも開）              確からしさの度合い s = 2p − 1（AND・OR なし）
+      Statistic [−1, 1)（−1 = 決して起こらない, 反証からだけ） 確からしさの度合い s = 2p − 1（AND・OR なし）
 
   演算（+ − × ÷）は型の組が定義されているときだけ: Size と Size（積・比・和・並列は Size のメソッド）、Real と Real、Circle × Circle（回転）・Circle ÷ Circle、
   Sign × Sign。黙って変換するのは、ちょうど埋め込める Size → Real だけ（Size と Real を混ぜると Real）。それ以外の組（Circle + Real・Circle × Real など）は TypeError。
@@ -291,31 +291,43 @@ def truth_of_sign(s):
 
 
 class Statistic(_Typed):
-    """統計型 s ∈ (−1, 1)（両端とも開: 偽にも真にも届かない; docs §7.7）。確からしさの度合いだけを持ち、何も確定しない。
-    確率 p ∈ (0, 1) とは s = 2p − 1 で行き来する（softmax・シグモイドの出力はこの型）。
-    AND・OR は持たない（届く端がないので吸い込みも単位元も決まらない）。否定 ~s = −s（p ↔ 1 − p）。
-    真偽値の型と合わせるときは、届く端を持つ型（反証型・確証型・その貼り合わせ）が範囲を決め、統計型はその中で選ぶ順位だけを与える。"""
+    """統計型 s ∈ [−1, 1)（p = (1 + s)/2 ∈ [0, 1); docs §7.7）。確からしさの度合いを持つ。
+    −1（p = 0）は「決して起こらない」で届く。ただし届くのは反証から来たときだけ（`excluding`）: 数えた統計（softmax・シグモイド）は 0 に届かない
+    （出なかったことは反証ではない）。+1（p = 1, 必ず起こる）には届かない（真は確定しない; 確証型の届いた 1 は「起こりうる」で「必ず」ではない）。
+    確率 p ∈ [0, 1) とは s = 2p − 1 で行き来する。反証型 [偽, 真) と同じ向き（座標 t と同じ [−1, 1)）。
+    AND・OR は持たない（範囲を決めるのは反証型・確証型、統計型はその中で選ぶ順位だけ）。否定 ~s = −s（p ↔ 1 − p）は s > −1 のときだけ
+    （決して起こらないの裏は「必ず起こる」で、届かない）。"""
     kind = 'Statistic'
 
     def __init__(self, s):
         xp = _xp(s)
-        if bool((xp.abs(s) >= 1).any()):
-            raise ValueError('統計型は (−1, 1)（±1 は開いた端で届かない）')
+        if bool(((s < -1) | (s >= 1)).any()):
+            raise ValueError('統計型は [−1, 1)（−1 = 決して起こらない に届く・+1 = 必ず起こる には届かない）')
         self.s = s
 
     @classmethod
     def of_prob(cls, p):
-        """確率 p ∈ (0, 1) から（s = 2p − 1）。"""
+        """確率 p ∈ [0, 1) から（s = 2p − 1）。"""
         return cls(2 * p - 1)
 
     def prob(self): return (1 + self.s) / 2
 
     def value(self): return self.s
 
+    def never(self):
+        """決して起こらない（s = −1）に届いたか。"""
+        return self.s == -1
+
+    def excluding(self, refuted):
+        """反証に届いたものを「決して起こらない」（s = −1）にする。refuted: 反証型（届いたか = reached()）か bool の配列。"""
+        xp = _xp(self.s)
+        m = refuted.reached() if isinstance(refuted, Refutable) else refuted
+        return Statistic(xp.where(m, -xp.ones_like(self.s), self.s))
+
     def __invert__(self): return Statistic(-self.s)
 
     def _no_logic(self, o):
-        raise TypeError('統計型は AND・OR を持たない（届く端がない; 範囲を決めるのは反証型・確証型, docs §7.7）')
+        raise TypeError('統計型は AND・OR を持たない（範囲を決めるのは反証型・確証型, docs §7.7）')
     __and__ = __or__ = __rand__ = __ror__ = _no_logic
 
 
