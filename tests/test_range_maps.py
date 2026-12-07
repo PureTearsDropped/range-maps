@@ -1464,7 +1464,7 @@ def test_truth_types_against_observation():
 
 
 def test_truth_signed_reading_and_statistic():
-    """符号つきの読み（反証型 [−1, 0)・確証型 (0, 1]）と統計型 [−1, 1)（−1 は反証から; docs §7.7）。"""
+    """符号つきの読み（反証型 [−1, 0)・確証型 (0, 1]）と統計型 [0, 1)（0 は反証から; docs §7.7）。"""
     import torch
     R = np.random.default_rng(1); t = np.concatenate([R.uniform(-1, 1, 1000), [-1.0, 0.0, np.nextafter(1.0, 0.0)]])
     P, V = rm.Refutable(t), rm.Verifiable(t)
@@ -1483,14 +1483,14 @@ def test_truth_signed_reading_and_statistic():
         except TypeError: pass
     tt = torch.tensor(t[:-1], requires_grad=True); rm.Verifiable(tt).signed().sum().backward()
     assert torch.allclose(tt.grad, torch.full_like(tt, -0.5))
-    p = R.uniform(0.001, 0.999, 1000); S = rm.Statistic.of_prob(p)
-    assert np.allclose(S.prob(), p) and np.all(np.abs(S.value()) < 1) and np.allclose((~S).prob(), 1 - p)
-    for bad in (lambda: rm.Statistic(np.array([1.0])), lambda: rm.Statistic(np.array([-1.5])), lambda: ~rm.Statistic(np.array([-1.0]))):
-        try: bad(); raise AssertionError('値の誤りにならない')                          # +1（必ず起こる）には届かない・決して起こらないの裏もない
+    p = R.uniform(0.001, 0.999, 1000); S = rm.Statistic(p)
+    assert np.array_equal(S.prob(), p) and np.allclose((~S).prob(), 1 - p)                   # 確率そのもの（変換なし）
+    for bad in (lambda: rm.Statistic(np.array([1.0])), lambda: rm.Statistic(np.array([-0.1])), lambda: ~rm.Statistic(np.array([0.0]))):
+        try: bad(); raise AssertionError('値の誤りにならない')                          # 1（必ず起こる）には届かない・決して起こらないの裏もない
         except ValueError: pass
-    Z = rm.Statistic.of_prob(np.array([0.0, 0.5])); assert np.array_equal(Z.never(), [True, False])   # p = 0（決して起こらない）は届く
-    ref = rm.Refutable(np.array([-1.0, 0.3, -1.0])); E = rm.Statistic.of_prob(np.array([0.2, 0.7, 0.9])).excluding(ref)
-    assert np.array_equal(E.never(), [True, False, True]) and np.isclose(E.value()[1], 0.4)                # 反証に届いたものだけ −1 に
+    Z = rm.Statistic(np.array([0.0, 0.5])); assert np.array_equal(Z.never(), [True, False])     # 0（決して起こらない）は届く
+    ref = rm.Refutable(np.array([-1.0, 0.3, -1.0])); E = rm.Statistic(np.array([0.2, 0.7, 0.9])).excluding(ref)
+    assert np.array_equal(E.never(), [True, False, True]) and E.value()[1] == 0.7                 # 反証に届いたものだけ 0 に
     for bad in (lambda: S & S, lambda: S | P, lambda: P & S):
         try: bad(); raise AssertionError('型の誤りにならない')
         except TypeError: pass
