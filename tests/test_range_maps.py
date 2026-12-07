@@ -803,13 +803,13 @@ def test_angle_reduction():
 
 
 def test_real_folded():
-    """実数 = 1 で折り返す 4 本 (0, 1]・[1, ∞)・(0, −1]・[−1, −∞) + 0 の 1 点: 折り返した大きさ m ∈ (0, 1]・逆数は印だけ・±1 は両側で同じ値・0 は 1 点。"""
+    """実数の折り返しの読み（型は半開区間の 4 本のまま）: 折り返した大きさ m・逆数は印だけ・符号反転は s だけ・0 は 1 点・|x| = 1 はどちらの印でも同じ値。"""
     from range_maps import re_of, re_folded, re_recip, re_neg, re_value
     x = np.array([0.0, -0.0, 1.0, -1.0, 0.25, 4.0, -0.5, -2.0, 1e-300, 1e300])
     s, k, m = re_folded(re_of(x))
     assert m[0] == 0 and m[1] == 0 and s[1] == 1                                         # 0 は 1 点（−0 も同じ）
     nz = x != 0
-    assert ((m[nz] > 0) & (m[nz] <= 1)).all() and (m[2:4] == 1).all()                    # 折り返した大きさは (0, 1]、±1 が折り返しの点
+    assert ((m[nz] > 0) & (m[nz] <= 1)).all() and (m[2:4] == 1).all() and (k[2:4] == 1).all()   # ±1 は外側として持つ
     assert np.allclose(m[nz], np.minimum(np.abs(x[nz]), 1 / np.abs(x[nz])), rtol=1e-15)
     s2, k2, m2 = re_folded(re_recip(re_of(x)))
     assert (m2 == m).all() and (s2 == s).all()                                           # 逆数は印だけ（m・符号はそのまま）
