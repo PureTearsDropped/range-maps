@@ -449,9 +449,11 @@ the neighbouring region's form, or |u| held at v/2).
 
 ### Real numbers (`real`)
 
-A real number (−∞ open, 0 reached, +∞ open) is a sign s, a swap flag k and a non-negative pair (p : q),
-p ≤ q: inside (|x| < 1) |x| = p/q, outside (|x| ≥ 1) the two are swapped and |x| = q/p — the pieces
-(−∞, −1], (−1, 0], [0, 1), [1, ∞). The ratio always lies in [0, 1], and q is brought to [½, 1) by a power
+A real number (−∞ open, 0 reached, +∞ open) is four pieces folded at 1 — (0, 1], [1, ∞), (0, −1],
+[−1, −∞), with ±1 closed on both sides and 0 and ±∞ the mirror-image open ends exchanged by the
+reciprocal — plus the single reached point 0. It is held as a sign s, a swap flag k and a non-negative
+pair (p : q), p ≤ q: inside (|x| ≤ 1) |x| = p/q, outside (|x| ≥ 1) the two are swapped and |x| = q/p
+(|x| = 1 gives the same value either way); `re_folded` reads the folded size m = p/q ∈ (0, 1]. The ratio always lies in [0, 1], and q is brought to [½, 1) by a power
 of two (no rounding), so x itself is held at relative precision everywhere: near 0 by p, near ±∞ by the
 swapped p. The pair is kept with its geometric mean near 1 (p ≤ 1 ≤ q, by shifting exponents), which survives the swap, so no intermediate product of a representable result underflows
 or overflows (bringing q to [½, 1) instead made D₁D₂ underflow in sums of large values — x − x of a large x
@@ -610,7 +612,7 @@ of the same n are multiplied, do leave the set.
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 58 checks (incl. float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
+python tests/test_range_maps.py   # 59 checks (incl. folded reals, float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -769,8 +771,8 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    積の前に二つの数の倍率をまとめて決める（積はどれも X の成分 × Y の成分なので合計だけが効く）: 小さい成分どうしの積がアンダーフローしない所まで上げ、v₁v₂ ≤ 2^(maxexp − 3) は守る（対は a + b = 2v・|u| ≤ v/2 なので、どの積と和も 6.75v₁v₂ 以下）。同じ値を違う倍率で表した数を掛けても結果が同じになり、float の範囲よりずっと小さい距離（u は正規数・v が大きい）も保てる。
    保証する範囲: u が正規数で v₁v₂ ≤ 2^(maxexp − 3) のとき誤差は eps の数倍以内。いちばん端（u が最小の非正規数で有効なビットが 1〜数個・v が範囲の上限近く）では、結果が表せても v₁v₂ を範囲に収めるため縮めた分のビットを失うことがある（IEEE の非正規数と同じく、もともと相対精度の少ない帯）。
    1000 桁の計算と比べ、どの領域の組でも入力と結果の丸めで避けられない誤差より小さい（float32・float64）。
-   **実数** `real`: 型は −∞（開）・0（届く）・+∞（開）。符号 s・入れ替えの印 k・0 以上の対 (p : q)（p ≤ q）で持つ: 内側 |x| < 1 は |x| = p/q、外側 |x| ≥ 1 は入れ替えて
-   |x| = q/p（区切り (−∞, −1]・(−1, 0]・[0, 1)・[1, ∞)）。比はいつも [0, 1] で、対は保存するときに 2 のべきで幾何平均を 1 の近く（p ≤ 1 ≤ q）にそろえる（入れ替えても変わらない; 回路なら指数の差 1 つと仮数 2 つで持てて処理はいらない）ので、表せる結果の途中の積はアンダーフローもオーバーフローもしない
+   **実数** `real`: 型は −∞（開）・0（届く 1 点）・+∞（開）。符号 s・入れ替えの印 k・0 以上の対 (p : q)（p ≤ q）で持つ: 内側 |x| < 1 は |x| = p/q、外側 |x| ≥ 1 は入れ替えて
+   |x| = q/p（1 を基準に折り返す 4 本 (0, 1]・[1, ∞)・(0, −1]・[−1, −∞) と 0 の 1 点; ±1 は両側とも閉じ、0 と ±∞ は逆数で入れ替わる開いた端; 折り返した大きさ m ∈ (0, 1] は `re_folded`）。比はいつも [0, 1] で、対は保存するときに 2 のべきで幾何平均を 1 の近く（p ≤ 1 ≤ q）にそろえる（入れ替えても変わらない; 回路なら指数の差 1 つと仮数 2 つで持てて処理はいらない）ので、表せる結果の途中の積はアンダーフローもオーバーフローもしない
    （q を [½, 1) にそろえる形だと大きな値どうしの和で D₁D₂ がアンダーフローして x − x が NaN に、下の端で p が非正規数に落ちていた: 外部の独立測定の指摘）。x 自身をどこでも相対精度で持つ。
    演算規則は一つ: |x| = N/D と読み（内側 (p, q)・外側 (q, p)）、積 (N₁N₂, D₁D₂)・比 (N₁D₂, D₁N₂)・同じ符号の和 (N₁D₂ + N₂D₁, D₁D₂)・違う符号の和
    (|N₁D₂ − N₂D₁|, D₁D₂)（差は誤差なしの積で）を作り、(小さい方 : 大きい方) と印で持つ。内側と外側で式が同じなので、境目 |x| ≈ 1 の判定を誤っても値も精度も

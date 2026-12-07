@@ -30,7 +30,7 @@ from .signed import signed_table, table_of, table_tensor, table_signed, table_la
 from .tri import (tri_diff, tri_scale, tri_of_t, t_of_tri, tri_of_n, n_of_tri, tri_of_logn, logn_of_tri, tri_of_pair, pair_of_tri,
                   tri_mul, tri_div, tri_add, tri_parallel, tri_pow, tri_recip)
 from .triproj import tp_of_tri, tri_of_tp, t_of_tp, tp_of_t, tp_of_n, tp_mul, tp_add, tp_recip, tp_div, tp_parallel, tp_pow, tp_diff
-from .real import re_of, re_value, re_neg, re_abs, re_recip, re_mul, re_div, re_add, re_sub, re_compare
+from .real import re_of, re_value, re_folded, re_neg, re_abs, re_recip, re_mul, re_div, re_add, re_sub, re_compare
 from .typed import Size, Real, Circle, Sign, to_float, to_float_xy, Refutable, Verifiable, implies, Statistic, truth_of_sign
 from .special import lgamma, tri_gamma, tri_rgamma, sv_lgamma, tri_erf
 from .circle import qd_of_xy, qd_of_angle, qd_angle, qd_xy, qd_t, qd_mul, qd_inv, qd_cexp, qd_clog
