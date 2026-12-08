@@ -482,16 +482,18 @@ error and summed with compensation (1.35 eps).
 
 Values can carry their type — lower end, reference, upper end and which are open (§7) — and an
 operation is defined only for the pairs of types it belongs to; anything else is a `TypeError`.
-`Size` [0, ∞) holds the projective three-region form, `Real` (−∞, ∞) the swap form, `Circle` the quadrant
+`Size` [0, ∞) holds the projective three-region form, `Real` [−∞, ∞) (glued pieces) the swap form, `Difference`
+(−∞, ∞) (both ends open, 0 reached: two copies of [0, ∞) sharing 0, held as the two sizes n₊, n₋ and subtracted
+only when read; negation swaps them and stays in the type) the pair of sizes, `Circle` the quadrant
 form and `Sign` [−1, 0) ∪ (0, 1] the exponent or weight λ. The truth-value types `Refutable` [false, true) and
 `Verifiable` [true, false) (§7 of the document) also read on one signed line with false = −1 and true = +1: `signed()`
 gives [−1, 0) for the refutable type and (0, 1] for the verifiable type (negation flips the sign; `as_sign` and
 `truth_of_sign` convert to and from `Sign`), and `Statistic` [0, 1) is a probability as it is (no change of
 coordinate): 0 is "never happens", reached only from a refutation (`excluding`; a softmax or sigmoid stays inside), and 1,
-"always happens", is never reached. It has no AND or OR, and only orders choices within the range the truth-value types decide. +, −, ×, ÷ work within `Size`, within `Real`,
-× and ÷ within `Circle` (rotation) and × within `Sign`; the only silent conversion is the exact embedding
-`Size` → `Real`, and the difference of two `Size` values is a `Real`. Everything that changes the type is
-an explicit function: `log` (Size → Real), `exp` (Real → Size, never reaching 0), `real_abs`,
+"always happens", is never reached. It has no AND or OR, and only orders choices within the range the truth-value types decide. +, −, ×, ÷ work within `Size`, +, −, × within `Difference` (no ratio: dividing by 0 leaves the type), +, −, ×, ÷ within `Real`,
+× and ÷ within `Circle` (rotation) and × within `Sign`; the only silent conversions are the exact embeddings
+`Size` → `Difference` → `Real`, and the difference of two `Size` values is a `Difference`. Everything that changes the type is
+an explicit function: `difference_to_real`, `real_to_difference` (±∞ refused), `log` (Size → Real), `exp` (Real → Size, never reaching 0), `real_abs`,
 `size_to_real`, `power` (Size ** Sign), `to_circle` (radians → Circle: the reduction modulo π/2 lives
 here) and `arg`. A circle plus a real number is refused. Cosine and sine are not given out alone: they
 are the two coordinates of one direction, and either one by itself loses the sign that tells θ from −θ
@@ -615,7 +617,7 @@ of the same n are multiplied, do leave the set.
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 61 checks (incl. glued real pieces, the gradient at the seam, the folded reading, float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
+python tests/test_range_maps.py   # 62 checks (incl. the difference type, glued real pieces, the gradient at the seam, the folded reading, float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -794,8 +796,8 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    （その版は x − 1 も相対精度で持ったが、それは 1 が基準の量の性質で triproj に任せる）。比は float の範囲のほぼ 2 乗まで（読み出しは float の範囲）。`tp_diff` はその 3 領域の形の差（対の成分は (v, w) の
    一次式なので D・A は 4 つの積の整数係数の和; 誤差なしに分けて補正つきで足す, 1.35 eps）。
    **型つきの値** `typed`: 値と一緒に型（下限・基準・上限と開閉, 7）を持ち、型の組が定義されていない演算は TypeError。`Size`（[0, ∞), 射影の 3 領域の形）・
-   `Real`（入れ替えの形）・`Circle`（象限の形）・`Sign`（[−1, 0) ∪ (0, 1], 指数・重み）。真偽値の型 `Refutable`・`Verifiable`（7）は、偽 = −1・真 = +1 の一本の線でも読める: `signed()` で反証型は [−1, 0)、確証型は (0, 1]（否定は符号の反転; `as_sign`・`truth_of_sign` で `Sign` と行き来）。`Statistic`（[0, 1), 確率そのもの; 座標の変換なし）は確からしさの度合いで、0 は「決して起こらない」（反証から `excluding` で置いたときだけ届く; softmax・シグモイドの出力は中に留まる）、1 の「必ず起こる」には届かない。AND・OR を持たず、真偽値の型が決めた範囲の中で選ぶ順位だけを与える。+ − × ÷ は Size どうし・Real どうし、× ÷ は Circle どうし（回転）、× は Sign
-   どうしだけ。黙って変換するのはちょうど埋め込める Size → Real だけ（Size の差は Real）。型を変えるのは関数で明示: `log`・`exp`（0 に届かない）・`real_abs`・
+   `Real`（[−∞, ∞) の張り合わせ, 入れ替えの形）・`Difference`（差の型 (−∞, ∞): 両端とも開・0 に届く; [0, ∞) の 2 本が 0 を共有し、2 つの大きさ n₊・n₋ で持って引き算は読むときだけ; 符号反転は 2 本の入れ替えで型は変わらない; 比はない）・`Circle`（象限の形）・`Sign`（[−1, 0) ∪ (0, 1], 指数・重み）。真偽値の型 `Refutable`・`Verifiable`（7）は、偽 = −1・真 = +1 の一本の線でも読める: `signed()` で反証型は [−1, 0)、確証型は (0, 1]（否定は符号の反転; `as_sign`・`truth_of_sign` で `Sign` と行き来）。`Statistic`（[0, 1), 確率そのもの; 座標の変換なし）は確からしさの度合いで、0 は「決して起こらない」（反証から `excluding` で置いたときだけ届く; softmax・シグモイドの出力は中に留まる）、1 の「必ず起こる」には届かない。AND・OR を持たず、真偽値の型が決めた範囲の中で選ぶ順位だけを与える。+ − × ÷ は Size どうし・Real どうし、+ − × は Difference どうし（比は 0 で割ると型の外なのでなし）、× ÷ は Circle どうし（回転）、× は Sign
+   どうしだけ。黙って変換するのはちょうど埋め込める Size → Difference → Real だけ（Size の差は Difference）。型を変えるのは関数で明示: `difference_to_real`・`real_to_difference`（±∞ は差の型にないので ValueError）・`log`・`exp`（0 に届かない）・`real_abs`・
    `size_to_real`・`power`（Size ** Sign）・`to_circle`（ラジアン → 円: 縮小はここ）・`arg`。円 + 実数は止める。cos・sin は単独では出さない: 一つの向きの 2 つの座標で、
    片方だけだと θ と −θ の区別が消え、±1 のそばでは角度のずれが値に埋もれる（1 − cos の打ち消し・丸めた cos からの acos）。向きは円のまま計算し、普通の float は
    表示用の一方通行の出口だけ（`to_float`、円は `to_float_xy` で cos と sin を 2 つ一緒に）。計算に戻すときは入口（`Size.of`・`Real.of`・`to_circle` …）を通す。

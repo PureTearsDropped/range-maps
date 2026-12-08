@@ -101,18 +101,19 @@ u′ = u₁v₂ + u₂v₁, v′ = v₁v₂ − u₁u₂ = 複素数 v + iu の�
 
 | 演算 | 受け付ける型 | 出力の型 |
 | --- | --- | --- |
-| 積・比・和・並列 | Size × Size | Size（差は符号を持つので Real） |
-| 和・差・積・比 | Real × Real（Size は黙って Real に埋め込む） | Real |
+| 積・比・和・並列 | Size × Size | Size（差は差の型 Difference） |
+| 和・差・積 | Difference × Difference（Size は黙って埋め込む; 比はない） | Difference |
+| 和・差・積・比 | Real × Real（Size・Difference は黙って Real に埋め込む） | Real |
 | 回転（角度の足し算）・その逆 | Circle × Circle | Circle |
 | 符号型の積 | Sign × Sign | Sign |
 | べき n^λ | Size ** Sign（`power`） | Size |
 | log・exp | Size → Real・Real → Size（0 に届かない） | |
-| \|x\|・埋め込み | `real_abs`（Real → Size）・`size_to_real` | |
+| \|x\|・埋め込み | `real_abs`（Real → Size）・`size_to_real`・`difference_to_real`・`real_to_difference`（±∞ は差の型にないので ValueError） | |
 | ラジアン → 円・その逆 | `to_circle`（Real → Circle: π/2 を法にする縮小はここ）・`arg`（Circle → Real） | |
 | 表示用（一方通行の出口） | `to_float`（どの型も float へ）・`to_float_xy`（Circle を (cos, sin) の 2 つ一緒に） | float |
 | 円 + 実数・円 × 実数・cos(実数) など | （定義しない） | 型の誤り |
 
-黙って変換するのは、ちょうど埋め込める組（Size → Real）だけ。ほかの変換は、何をしているか（絶対値・exp・角度の縮小…）が見える関数を通す。
+黙って変換するのは、ちょうど埋め込める組（Size → Difference → Real）だけ。ほかの変換は、何をしているか（絶対値・exp・角度の縮小…）が見える関数を通す。
 cos・sin は単独では出さない: 一つの向きの 2 つの座標なので、片方だけだと θ と −θ の区別（sin の符号）が消え、±1 のそばでは角度のずれが値に埋もれる
 （1 − cos の打ち消し・丸めた cos からの acos で誤差が増える, というよくある問題の元）。射影の形の u や v を単独で取り出すのと同じ。向きは円のまま回転で計算し、
 普通の float は表示のための一方通行の出口（`to_float`、円は `to_float_xy` で 2 つ一緒に）。float から計算に戻すときは入口（`Size.of`・`Real.of`・`to_circle` …）を通す。
@@ -237,7 +238,23 @@ IEEE で NaN が出る場面も、ほとんどは不定形（∞ − ∞・∞/�
 | 並列 | `parallel` | `pparallel` | `tp_parallel` | 同上 |
 | 逆数 | `recip` | `precip` | `tp_recip` | R の 2 ビットの反転 |
 
-## 2. 符号つきの値（実数 = [0, ∞) の 2 本を届く端 0 で貼り合わせる）
+## 2. 差の型（[0, ∞) の 2 本を届く端 0 で背中合わせに共有する; `Difference`）
+
+0 以上の量 a, b ∈ [0, ∞) の差 a − b の値域は **(−∞, ∞)**: a = b で 0 に届き、a・b が ∞ に届かないので ±∞ には届かない（ユーザ, 2026-12-08: 電位差 = 絶対電位の差）。
+形は [0, ∞) の 2 本が届く始まり 0 を共有して背中合わせになったもの（符号 + 大きさ |a − b|）。§2.5 の張り合わせの実数 [−∞, ∞) とは別の型:
+
+| | 張り合わせの実数 `Real`（§2.5） | 差の型 `Difference`（この節） |
+| --- | --- | --- |
+| −∞ | 届く | 開いている |
+| +∞ | 開いている（反転した型では届く） | 開いている |
+| 符号反転 | 順序が逆になり、型の向きも逆（+∞ に届く型へ） | 2 本の入れ替えで、同じ型のまま |
+| 0 | [0, 1) の届く始まり | 2 本が共有する届く始まり（0 のまわりの揺らぎも型の中で動ける） |
+| 比 | あり（0 で割ると 0, ε で割ると ∞） | なし（0 で割ると型の外; Real に移して割る） |
+| 埋め込み | — | Size → Difference → Real はちょうど埋め込める。Real → Difference は ±∞ を除いて |
+
+`typed.Difference` は 2 つの大きさ (n₊, n₋)（`Size` の 3 領域の形の対）を持ち、値は n₊ − n₋（下の「符号つき基底の形」の A = 1 と同じ）。
+和は成分ごと、積は (x₊y₊ + x₋y₋, x₊y₋ + x₋y₊)、符号反転は入れ替え、大小は x₊ + y₋ と y₊ + x₋ の比較で、引き算は読み出し（`value`・`difference_to_real`・`compare`）のときだけ。
+NN の CReLU（ReLU(d) と ReLU(−d) の 2 本）は、この型の 2 本そのもの。
 
 ### 2.1 二つの持ち方
 

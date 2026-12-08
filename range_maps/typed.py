@@ -3,15 +3,17 @@
 
       型        区間・届く点                        中身
       Size      [0, ∞)（0 に届く, 基準 1, ∞ は開）    射影の 3 領域の形 (u, v, r)（triproj）
-      Real      (−∞, ∞)（0 に届く, ±∞ は開）          符号 + 入れ替えの印 + 0 以上の対 (s, k, p, q)（real）
+      Real      [−∞, ∞) = [−∞, −1)・[−1, 0)・[0, 1)・[1, ∞) の張り合わせ（−∞ に届く; 符号反転で向きの逆な型へ）  符号 + 入れ替えの印 + 0 以上の対 (s, k, p, q)（real）
+      Difference (−∞, ∞)（差の型: 0 に届く, ±∞ は開; [0, ∞) の 2 本が 0 を共有）  2 つの大きさ (n₊, n₋)（Size の対, 値は n₊ − n₋; 引き算は読むときだけ）
       Circle    円（輪; 開いた点なし, 基準方向 1, i, −1, −i）  象限の番号と対 (q, (c, s))（circle）
       Sign      [−1, 0) ∪ (0, 1]（±1 に届き 0 は開）   λ（指数・重み）
       Refutable / Verifiable  反証型 [偽, 真)・確証型 [真, 偽)（座標 t, 符号つきの読みで [−1, 0)・(0, 1]）  docs §7
       Statistic [0, 1)（0 = 決して起こらない, 反証からだけ）  確率そのもの（AND・OR なし）
 
-  演算（+ − × ÷）は型の組が定義されているときだけ: Size と Size（積・比・和・並列は Size のメソッド）、Real と Real、Circle × Circle（回転）・Circle ÷ Circle、
-  Sign × Sign。黙って変換するのは、ちょうど埋め込める Size → Real だけ（Size と Real を混ぜると Real）。それ以外の組（Circle + Real・Circle × Real など）は TypeError。
+  演算（+ − × ÷）は型の組が定義されているときだけ: Size と Size（積・比・和・並列は Size のメソッド; 差は Difference）、Difference と Difference（和・差・積）、Real と Real、Circle × Circle（回転）・Circle ÷ Circle、
+  Sign × Sign。黙って変換するのは、ちょうど埋め込める Size → Difference → Real だけ（混ぜると広い方の型）。それ以外の組（Circle + Real・Circle × Real など）は TypeError。
   型を変える演算は関数で明示する:
+      difference_to_real(Difference) → Real（ちょうど埋め込める）   real_to_difference(Real) → Difference（±∞ は差の型にないので ValueError）
       log(Size) → Real          exp(Real) → Size（0 には届かない）     real_abs(Real) → Size        size_to_real(Size) → Real
       to_circle(Real ラジアン) → Circle（π/2 を法に縮める: Cody–Waite / Payne–Hanek）     arg(Circle) → Real
       power(Size, Sign) → Size（n^λ）
@@ -74,12 +76,13 @@ class Size(_Typed):
         self._check(o, 'Size'); return Size(_tp.tp_div(self.P, o.P))
 
     def __add__(self, o):
-        if isinstance(o, Real): return size_to_real(self) + o
+        if isinstance(o, (Real, Difference)): return o + self
         self._check(o, 'Size'); return Size(_tp.tp_add(self.P, o.P))
 
-    def __sub__(self, o):                                                            # 0 以上の量の差は符号を持つので Real
+    def __sub__(self, o):                                                            # 0 以上の量の差は差の型（両端とも開・0 に届く）
         if isinstance(o, Real): return size_to_real(self) - o
-        self._check(o, 'Size'); return size_to_real(self) - size_to_real(o)
+        if isinstance(o, Difference): return Difference.of_size(self) - o
+        self._check(o, 'Size'); return Difference(self.P, o.P)
 
     def parallel(self, o):
         self._check(o, 'Size'); return Size(_tp.tp_parallel(self.P, o.P))
@@ -103,6 +106,7 @@ class Real(_Typed):
 
     def _other(self, o):
         if isinstance(o, Size): return size_to_real(o)                                # ちょうど埋め込める変換だけ黙って
+        if isinstance(o, Difference): return difference_to_real(o)
         self._check(o, 'Real'); return o
 
     def __add__(self, o): return Real(_re.re_add(self.R, self._other(o).R))
@@ -115,6 +119,90 @@ class Real(_Typed):
     def __neg__(self): return Real(_re.re_neg(self.R))
     def recip(self): return Real(_re.re_recip(self.R))
     def compare(self, o): return _re.re_compare(self.R, self._other(o).R)
+
+
+# ---------------------------------------------------------------- 差の型
+class Difference(_Typed):
+    """差の型 (−∞, ∞)（0 に届く・±∞ は開）: 0 以上の量 [0, ∞) の 2 本を、届く始まり 0 で背中合わせに共有したもの（docs §2）。
+    中身は 2 つの大きさ (n₊, n₋)（Size の 3 領域の形の対）で、値は n₊ − n₋。引き算は読み出す（value・difference_to_real・compare）まで
+    しない（2 つの絶対電位を持っておき、電位差は最後に取るのと同じ）。符号反転は 2 本の入れ替えで、同じ型のまま（向きは変わらない;
+    張り合わせの Real は −∞ に届くので反転で向きが逆になる）。和は成分ごと、積は (x₊y₊ + x₋y₋, x₊y₋ + x₋y₊)。比は 0 で割ると型の外
+    （±∞）に出るので定義しない（Real に移して割る）。同じ値の持ち方は打ち消された分 n₊ = n₋ > 0 の違いで複数あるが、読み出す値・大小は 1 つ。"""
+    kind = 'Difference'
+
+    def __init__(self, Pp, Pm): self.Pp, self.Pm = Pp, Pm
+
+    @classmethod
+    def of(cls, z):
+        """float → 差の型（正の部分は n₊、負の部分は n₋; ±∞ と NaN は差の型にないので ValueError）。"""
+        xp = _xp(z)
+        if bool((~xp.isfinite(z)).any()): raise ValueError('差の型は (−∞, ∞)（±∞ は開いた端で届かない）')
+        zero = xp.zeros_like(z)
+        return cls(_tp.tp_of_n(xp.where(z > 0, z, zero)), _tp.tp_of_n(xp.where(z < 0, -z, zero)))
+
+    @classmethod
+    def of_size(cls, n):
+        """Size → 差の型（ちょうど埋め込める: n₋ = 0）。"""
+        if not isinstance(n, Size): raise TypeError('of_size は Size だけ')
+        return cls(n.P, _zeroP(n.P))
+
+    def parts(self):
+        """(n₊, n₋) を Size の組で（打ち消される前の 2 本）。"""
+        return Size(self.Pp), Size(self.Pm)
+
+    def value(self): return difference_to_real(self).value()
+
+    def _other(self, o):
+        if isinstance(o, Size): return Difference.of_size(o)
+        self._check(o, 'Difference'); return o
+
+    def __add__(self, o):
+        if isinstance(o, Real): return difference_to_real(self) + o
+        o = self._other(o); return Difference(_tp.tp_add(self.Pp, o.Pp), _tp.tp_add(self.Pm, o.Pm))
+
+    def __sub__(self, o):
+        if isinstance(o, Real): return difference_to_real(self) - o
+        return self + (-self._other(o))
+
+    def __mul__(self, o):
+        if isinstance(o, Real): return difference_to_real(self) * o
+        o = self._other(o); m = _tp.tp_mul
+        return Difference(_tp.tp_add(m(self.Pp, o.Pp), m(self.Pm, o.Pm)), _tp.tp_add(m(self.Pp, o.Pm), m(self.Pm, o.Pp)))
+
+    def __rsub__(self, o): return self._other(o) - self if not isinstance(o, Real) else o - difference_to_real(self)
+    __radd__ = __add__; __rmul__ = __mul__
+    def __neg__(self): return Difference(self.Pm, self.Pp)
+
+    def compare(self, o):
+        """大小 → −1・0・1（x < y ⇔ x₊ + y₋ < y₊ + x₋: 和どうしを比べる; 差は読み出しの形で誤差なし）。"""
+        o = self._other(o)
+        return _re.re_compare(size_to_real(Size(_tp.tp_add(self.Pp, o.Pm))).R, size_to_real(Size(_tp.tp_add(o.Pp, self.Pm))).R)
+
+    def sign(self):
+        """符号 −1・0・1（n₊ と n₋ の大小; 打ち消して 0 なら 0）。"""
+        Z = _zeroP(self.Pp); return self.compare(Difference(Z, Z))
+
+
+def _zeroP(P):
+    """P と同じ形の 0（Size の 3 領域の形）。"""
+    a, b = _tp._pair(P); return _tp.tp_of_n(b * 0)
+
+
+def difference_to_real(d):
+    """Difference → Real（ちょうど埋め込める: n₊ − n₋ を実数の差で; 打ち消しは誤差なしの積）。"""
+    if not isinstance(d, Difference): raise TypeError('difference_to_real は Difference だけ')
+    return size_to_real(Size(d.Pp)) - size_to_real(Size(d.Pm))
+
+
+def real_to_difference(x):
+    """Real → Difference（正なら n₊ = |x|、負なら n₋ = |x|）。−∞（と反転した型の +∞）は差の型にないので ValueError。"""
+    if not isinstance(x, Real): raise TypeError('real_to_difference は Real だけ')
+    s, k, p, q = x.R; xp = _xp(p)
+    if bool(((k == 1) & (p == 0) & (q > 0)).any()): raise ValueError('±∞ は差の型にない（差の型は両端とも開いている）')
+    if bool((q == 0).any()): raise ValueError('未決定の値は差の型にない')
+    A = real_abs(x).P; Z = _tp.tp_of_n(xp.zeros_like(p))
+    pick = lambda m: tuple(xp.where(m, a, z) for a, z in zip(A, Z))
+    return Difference(pick(s > 0), pick(s < 0))
 
 
 # ---------------------------------------------------------------- 円

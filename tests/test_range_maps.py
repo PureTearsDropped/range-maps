@@ -913,13 +913,46 @@ def test_real_type():
         rm.re_value(rm.re_add(rm.re_of(xt), rm.re_of(yt))).sum().backward(); assert abs(xt.grad.item() - 1) < 1e-12
 
 
+def test_difference_type():
+    """差の型 (−∞, ∞)（0 に届く・±∞ は開）: [0, ∞) の 2 本が 0 を共有。中身は 2 つの大きさ (n₊, n₋)・引き算は読むときだけ。
+    符号反転は同じ型のまま（2 本の入れ替え）・和は成分ごと・積は (x₊y₊ + x₋y₋, x₊y₋ + x₋y₊)・比はない・Size → Difference → Real はちょうど埋め込める。"""
+    import torch
+    from range_maps import typed as T
+    R = np.random.default_rng(3)
+    x = R.choice([-1, 1], 200) * 10.0 ** R.uniform(-150, 150, 200); y = R.choice([-1, 1], 200) * 10.0 ** R.uniform(-150, 150, 200)
+    y[:40] = -x[:40] * (1 + 1e-12)                                                              # 打ち消しのそば
+    X, Y = T.Difference.of(x), T.Difference.of(y)
+    assert np.allclose(X.value(), x, rtol=4.5e-16, atol=0)                                     # 作って読むと元の値（Size の 3 領域の形の丸め 1 eps 以内）
+    assert np.allclose((X + Y).value(), x + y, rtol=1e-15, atol=0) and np.allclose((X * Y).value(), x * y, rtol=1e-15)
+    assert np.array_equal((-X).value(), -X.value()) and isinstance(-X, T.Difference)            # 符号反転は同じ型のまま
+    assert np.array_equal((-(-X)).value(), X.value())
+    assert np.array_equal((X - X).sign(), np.zeros(200)) and np.array_equal((X - X).value(), np.zeros(200))   # 打ち消しの 0 も 0（届く）
+    assert np.array_equal(X.compare(Y), np.sign(x - y)) and np.array_equal(X.sign(), np.sign(x))
+    a, b = T.Size.of(np.abs(x)), T.Size.of(np.abs(y))
+    D = a - b; assert isinstance(D, T.Difference) and np.array_equal(D.compare(T.Difference.of(np.zeros(200))), np.sign(np.abs(x) - np.abs(y)))
+    p, m = D.parts(); assert np.allclose(p.value(), np.abs(x)) and np.allclose(m.value(), np.abs(y))   # 2 本はそのまま残る（絶対電位の組）
+    assert isinstance(X + a, T.Difference) and isinstance(X + T.Real.of(x), T.Real)            # 混ぜると広い方の型（Size → Difference → Real）
+    assert np.allclose(T.real_to_difference(T.Real.of(x)).value(), x, rtol=4.5e-16, atol=0) and np.array_equal(T.difference_to_real(X).value(), X.value())
+    for bad in (np.array([np.inf]), np.array([-np.inf]), np.array([np.nan])):
+        try: T.Difference.of(bad); assert False
+        except ValueError: pass
+    try: T.real_to_difference(T.Real.of(np.array([-np.inf]))); assert False                    # −∞ は差の型にない
+    except ValueError: pass
+    try: X / Y; assert False                                                                    # 比は 0 で割ると型の外（Real に移して割る）
+    except TypeError: pass
+    try: X * T.Circle.of_xy(np.ones(200), np.zeros(200)); assert False
+    except TypeError: pass
+    t = torch.tensor([3.0, -2.0, 0.5], dtype=torch.float64)                                     # torch でも
+    assert torch.allclose(torch.as_tensor((T.Difference.of(t) * T.Difference.of(t)).value()), t * t)
+
+
 def test_typed_values():
     """型つきの値: 定義された型の組だけ通し、ほかは型の誤り; 型を変えるのは関数（log・exp・to_circle…）; float は表示用の出口だけ（円は cos と sin を 2 つ一緒に）。"""
     import math
     from range_maps import typed as T
     a, b = T.Size.of(np.array([2.0, 0.0, 1e300])), T.Size.of(np.array([3.0, 5.0, 1e-300]))
     assert np.allclose((a * b).value(), [6, 0, 1]) and np.allclose((a + b).value(), [5, 5, 1e300])
-    d = a - b; assert isinstance(d, T.Real) and np.allclose(d.value(), [-1, -5, 1e300])           # 量の差は符号を持つ
+    d = a - b; assert isinstance(d, T.Difference) and np.allclose(d.value(), [-1, -5, 1e300])     # 量の差は差の型
     x = T.Real.of(np.array([-1.5, 2.0, 0.0]))
     assert isinstance(x + a, T.Real) and np.allclose((x + a).value(), [0.5, 2.0, 1e300])          # Size → Real だけ黙って
     assert np.allclose(T.real_abs(x).value(), [1.5, 2.0, 0.0]) and isinstance(T.real_abs(x), T.Size)
