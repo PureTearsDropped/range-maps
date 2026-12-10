@@ -848,6 +848,11 @@ def test_real_glued_pieces():
     assert v(rm.re_add(me, one(2.0)))[0] == 2.0 and rm.re_add(me, pe)[0][0] == 0            # ε は有限に吸われる・ε − ε = 0
     assert rm.re_mul(me, one(3.0))[0][0] == -1 and v(rm.re_mul(me, one(3.0)))[0] == 0       # −ε·3 = −ε
     assert v(rm.re_div(one(1.0), me))[0] == -np.inf and v(rm.re_div(one(1.0), one(0.0)))[0] == 0   # ε で割ると ∞・0 で割ると 0
+    und = rm.re_add(one(-np.inf), one(np.inf))                                             # 未決定は 0 ではない（値域のどこか分からない）
+    for x in (one(0.0), one(1.0), one(-3.0), me, pe, one(np.inf), one(-np.inf), und):
+        assert rm.re_div(x, und)[3][0] == 0 and np.isnan(v(rm.re_div(x, und))[0])           # 未決定で割ると未決定（0 にならない）
+    assert rm.re_div(und, one(0.0))[3][0] == 0 and rm.re_div(und, one(2.0))[3][0] == 0     # 未決定を 0 で割っても未決定
+    assert v(rm.re_div(one(0.0), one(0.0)))[0] == 0 and rm.re_div(one(0.0), one(0.0))[3][0] > 0   # 本当の 0 ÷ 0 は約束どおり 0
     assert list(rm.re_compare(rm.re_of(np.array([-1.0, 0.0, 2.0])), rm.re_of(np.array([-1.0, 1.0, 1.0])))) == [0, -1, 1]
     assert rm.re_compare(me, one(0.0))[0] == -1 and rm.re_compare(one(-1e-300), me)[0] == -1     # −ε は 0 のすぐ下（どの負の数よりも上）
 

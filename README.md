@@ -455,7 +455,8 @@ a copy of [0, 1) (start reached, end not), so no value has two forms; −∞ is 
 mirrored type (−∞, −1], (−1, 0], (0, 1], (1, ∞] (+∞ reached, +ε), and twice gives back the value. The reciprocal
 swaps the insides of the pieces within the type: 0 → 0 (pseudo-inverse), ±1 → ±1, −∞ ↔ −ε. All operations run on
 one common form |x| = N/D, and where an end goes follows from the formula (∞ + finite = ∞, finite − (−∞) = +∞,
-−∞ + ∞, ∞·0 and ∞·ε undetermined; ε is absorbed by finite values, ε − ε = 0). A value is a sign s (0 for zero), a
+−∞ + ∞, ∞·0 and ∞·ε undetermined; ε is absorbed by finite values, ε − ε = 0; undetermined is not 0 — it is
+"somewhere in the range, unknown where" — so dividing by it, or dividing it by 0, stays undetermined). A value is a sign s (0 for zero), a
 swap flag k and a non-negative pair (p : q), p ≤ q: inside |x| = p/q, outside the two are swapped and |x| = q/p. The ratio always lies in [0, 1], and q is brought to [½, 1) by a power
 of two (no rounding), so x itself is held at relative precision everywhere: near 0 by p, near ±∞ by the
 swapped p. The pair is kept with its geometric mean near 1 (p ≤ 1 ≤ q, by shifting exponents), which survives the swap, so no intermediate product of a representable result underflows

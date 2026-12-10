@@ -142,9 +142,10 @@ def re_mul(X, Y):
 
 
 def re_div(X, Y):
-    """x/y = (N₁D₂, D₁N₂)。0 で割ると 0（擬似逆; ε で割ると ∞ になる）。"""
+    """x/y = (N₁D₂, D₁N₂)。0 で割ると 0（擬似逆; ε で割ると ∞ になる）。未決定は 0 ではない（値域のどこにあるか分からない）ので、
+    未決定で割っても、未決定を 0 で割っても未決定のまま（0 と未決定はどちらも s = 0 だが、未決定は q = 0 で見分ける）。"""
     N1, D1 = _ND(X); N2, D2 = _ND(Y); xp = _xp(N1)
-    z = Y[0] == 0
+    z = (Y[0] == 0) & ~_und(Y) & ~_und(X)
     N = xp.where(z, xp.zeros_like(N1), N1 * D2); D = xp.where(z, xp.ones_like(D1), D1 * N2)
     return _make(xp, xp.where(z, xp.zeros_like(X[0]), X[0] * Y[0]), N, D)
 
