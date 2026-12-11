@@ -1574,6 +1574,60 @@ def test_truth_signed_reading_and_statistic():
         except TypeError: pass
 
 
+
+def test_sheets_steps_glued_types():
+    """一枚と貼り合わせ: 刻みの関数と逆関数, 二つの側, 角度（量 = tan(θ/2)）, 個数, π の歩み"""
+    from fractions import Fraction as F
+    from range_maps import sheets as S
+    d = np.array([0.0, 0.01, 0.5, 1.0, 3.0, 10.0])
+    for st in [S.Recip(), S.Tanh(), S.Exp(), S.Atan(), S.Root(), S.Power(2), S.step_of('power0.5')]:
+        p = st.fwd(d)
+        assert p[0] == 0 and (np.diff(p) > 0).all() and (p < 1).all()                           # 0 に届き, 単調, 1 に届かない
+        assert np.allclose(st.inv(p), d, rtol=1e-8, atol=1e-9)                                   # 逆関数
+        assert abs(st.inv(st.fwd(0.75)) - 0.75) < 1e-9                                           # 数でも
+    r = S.Recip(); xs = [F(0), F(1, 3), F(5, 2), F(1000)]
+    assert all(r.inv(r.fwd(x)) == x and r.fwd(x) < 1 and 1 - r.fwd(x) == 1 / (1 + x) for x in xs)   # Fraction のまま正確に
+    t = S.Truth()
+    for z in [F(-7, 2), F(-1), F(0), F(1, 4), F(3)]:
+        up, down = t.split(z)
+        assert 0 in (up, down) and 0 <= up < 1 and -1 < down <= 0                               # 片方は 0, 端には届かない
+        assert t.amount(t.value(z)) == z and t.value(-z) == -t.value(z)                          # 戻る, 符号で鏡映
+    assert t.split(F(3)) == (F(3, 4), 0) and t.split(F(-1)) == (0, F(-1, 2))
+    h1, h2 = t.halves(np.array([-2.0, 0.0, 1.0]))
+    assert np.allclose(h1, [0, 0, 0.5]) and np.allclose(h2, [2 / 3, 0, 0])
+    a = S.Angle()
+    for z in [F(0), F(1), F(-1), F(1, 2), F(-3, 7), F(1000)]:
+        x, y = a.xy(z)
+        assert x * x + y * y == 1 and a.of_xy(x, y) == z                                         # 円の上, 四則だけで往復
+    assert a.xy(F(1)) == (0, 1) and a.xy(F(1, 2)) == (F(3, 5), F(4, 5))
+    assert a.turn(F(1, 2), F(1, 3)) == 1                                                          # 足して四分の一回転
+    assert abs(a.value(1.0) - math.pi / 2) < 1e-12 and abs(a.value(-1.0) + math.pi / 2) < 1e-12
+    assert abs(a.value(1e9)) < math.pi                                                            # π には届かない
+    zs = np.linspace(-0.999, 0.999, 41)
+    assert (1 + zs[:, None] * zs[None, :] > 0).all()                                              # |z| < 1 どうしの回転は (−π, π) の中
+    assert np.allclose(2 * np.arctan(a.between(zs[:, None], zs[None, :])), 2 * np.arctan(zs)[:, None] - 2 * np.arctan(zs)[None, :])
+    lo, hi = S.pi_walk(200)
+    assert lo < F(math.pi) < hi and hi - lo == F(4, 801)                                          # π を両側から
+    lo2, hi2 = S.pi_walk(201)
+    assert lo < lo2 and hi2 < hi
+    c = S.Count(); n = F(1)
+    for _ in range(30):
+        assert n / n == 1 and c.before(c.next(n)) == n and 0 <= c.progress(n) < 1
+        n = c.next(n)
+    assert [S.stepmap(0, F(1, 4), 1, 1, F(k, 4)) for k in range(4)] == [1, 2, 3, 4]              # [0,1) の四等分 ↔ 個数
+    assert [S.stepmap(1, 1, 0, F(1, 4), F(k)) for k in range(1, 5)] == [0, F(1, 4), F(1, 2), F(3, 4)]
+    rl = S.Real(); assert rl.value(F(-5, 2)) == F(-5, 2) and rl.split(F(-5, 2)) == (0, F(-5, 2))
+    try:
+        import torch
+        z = torch.randn(50, dtype=torch.float64) * 3
+        for nm in ('recip', 'tanh', 'exp', 'atan', 'root', 'power2'):
+            g = S.Glued(1, S.step_of(nm)); u, dn = g.halves(z)
+            assert ((u >= 0) & (u < 1) & (dn >= 0) & (dn < 1) & ((u == 0) | (dn == 0))).all()
+            assert torch.allclose(g.amount(g.value(z)), z, atol=1e-8)
+    except ImportError:
+        pass
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

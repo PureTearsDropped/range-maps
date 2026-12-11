@@ -15,9 +15,10 @@
         special  特殊関数を値域の領域ごとの式で（erf・log Γ・Γ・1/Γ; 出力は 3 領域の形）
         circle   円の上の向き = 象限の番号と象限の中の 0 以上の対（回転は繰り上がりつきの 4 つの積; 複素数の exp・log を大きさと向きに分けて）
         polar / quad   複素数・分解型・二次代数の極形式の行
+        sheets   一枚と貼り合わせ（符号が一つの一枚 [0, 端) と刻みの関数・逆関数 Step; 二枚の 0 での貼り合わせ Glued; Truth・Angle・Real・Count）
   道具  choose（行の選び方・端の推定）, relators（自己関係・共役・はみ出し）
 """
-from . import rows, charts, ops, hyper, proj, calculus, signed, tri, triproj, real, circle, special, typed, polar, quad, choose, relators
+from . import rows, charts, ops, hyper, proj, calculus, signed, tri, triproj, real, circle, special, typed, polar, quad, choose, relators, sheets
 from .rows import RangeMap, RealLine, NonNegative, Probability, Interval, EmpiricalCDF, TailCDF, gpd_pwm
 from .charts import (Chart, Tanh, HalfAngle, Cayley, Arctan, Napier, NapierG, convert, LOG2,
                      g_of_logn, logn_of_g, dg_dlogn)
