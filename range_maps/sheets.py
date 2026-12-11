@@ -15,6 +15,11 @@
   pi_walk  π を両側から挟む四則だけの歩み（(a, b, c) = (0, 1, 4); a ← a + c/b, b ← b + 2, c ← −c。
            マーダヴァ＝ライプニッツの級数）。
   stepmap  開始と刻みから作る型の間の写像（k 番目の値を k 番目の値へ; 逆は二つの型の入れ替え）。
+  p_add / p_mul / p_recip / p_div
+           Recip の一枚 [0, 1) の上でそのまま行う足し算・掛け算・逆数・割り算（量に戻さない）。a = x/(1+x), b = y/(1+y) として
+               x + y ↦ (a + b − 2ab)/(1 − ab)        x × y ↦ ab/(1 − a − b + 2ab)        1/x ↦ 1 − a
+           ops の ⊞・⊕・recip・ominus（値域 [−1, 1), t = (x−1)/(x+1)）と同じもので、a = (1 + t)/2 の書き換え。
+           0 で割ると 0（ops と同じ決まり a/0 = 0）。
 
 数（float・Fraction）, numpy の配列, torch の tensor のどれでも同じ式で動く。Recip・Angle の xy / turn・Count・stepmap は
 四則だけなので Fraction のまま正確に計算できる。
@@ -251,6 +256,36 @@ class Count:
 
     def progress(self, n):
         return (n - 1) / n
+
+
+def _zero_where(cond, v):
+    """cond のところを 0 に（数・Fraction・配列・tensor）。"""
+    if hasattr(v, 'shape') or hasattr(cond, 'shape'):
+        xp = _xp(v if hasattr(v, 'shape') else cond)
+        return xp.where(cond, v * 0, v)
+    return v * 0 if cond else v
+
+
+def p_add(a, b):
+    """x + y を [0, 1) の上で: (a + b − 2ab)/(1 − ab)。分母は 0 より上。0 が単位元。"""
+    return (a + b - 2 * a * b) / (1 - a * b)
+
+
+def p_mul(a, b):
+    """x × y を [0, 1) の上で: ab/(1 − a − b + 2ab)。分母 = (1−a)(1−b) + ab > 0。1/2 が単位元, 0 が吸収元。"""
+    return a * b / (1 - a - b + 2 * a * b)
+
+
+def p_recip(a):
+    """1/x を [0, 1) の上で: 1 − a。ただし 0 は 0 のまま（a/0 = 0; 端の 1 を作らない）。"""
+    return _zero_where(a == 0, 1 - a)
+
+
+def p_div(a, b):
+    """x / y を [0, 1) の上で: a(1 − b)/(a + b − 2ab)。y = 0（b = 0）なら 0。"""
+    z = b == 0
+    den = a + b - 2 * a * b
+    return _zero_where(z, a * (1 - b) / (den + z * 1))
 
 
 def stepmap(a, c, a2, c2, x):

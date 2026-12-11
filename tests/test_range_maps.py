@@ -1628,6 +1628,29 @@ def test_sheets_steps_glued_types():
         pass
 
 
+
+def test_sheets_operations_on_the_sheet():
+    """[0, 1) の上でそのまま足す・掛ける・割る: 量に戻して計算したものと一致, ops（[−1, 1)）とも一致"""
+    from fractions import Fraction as F
+    from range_maps import sheets as S, ops
+    f = S.Recip().fwd
+    xs = [F(0), F(1, 7), F(1), F(5, 2), F(3), F(1000)]
+    for x in xs:
+        for y in xs:
+            a, b = f(x), f(y)
+            assert S.p_add(a, b) == f(x + y) and S.p_mul(a, b) == f(x * y)                        # Fraction のまま正確に
+            assert 0 <= S.p_add(a, b) < 1 and 0 <= S.p_mul(a, b) < 1
+            assert S.p_div(a, b) == (f(x / y) if y != 0 else 0)                                    # 0 で割ると 0
+        assert S.p_recip(f(x)) == (f(1 / x) if x != 0 else 0)
+        assert S.p_add(f(x), 0) == f(x) and S.p_mul(f(x), F(1, 2)) == f(x) and S.p_mul(f(x), 0) == 0
+    x, y = R.uniform(0.01, 50, 200), R.uniform(0.01, 50, 200); a, b = f(x), f(y)
+    assert np.allclose(S.p_add(a, b), f(x + y)) and np.allclose(S.p_mul(a, b), f(x * y)) and np.allclose(S.p_div(a, b), f(x / y))
+    t1, t2 = ops.t_of_n(x), ops.t_of_n(y); half = lambda t: (1 + t) / 2                           # a = (1 + t)/2
+    assert np.allclose(S.p_add(a, b), half(ops.boxplus(t1, t2))) and np.allclose(S.p_mul(a, b), half(ops.oplus(t1, t2)))
+    assert np.allclose(S.p_div(a, b), half(ops.ominus(t1, t2))) and np.allclose(S.p_recip(a), half(ops.recip(t1)))
+    z = np.array([0.0, 0.5, 0.0]); assert np.array_equal(S.p_recip(z), [0, 0.5, 0]) and np.array_equal(S.p_div(np.array([0.3, 0.3, 0.0]), z), [0, 0.3, 0])
+
+
 if __name__ == '__main__':
     tests = [v for k, v in sorted(globals().items()) if k.startswith('test_')]
     for t in tests:

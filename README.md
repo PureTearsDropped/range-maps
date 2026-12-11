@@ -535,6 +535,12 @@ S.pi_walk(200)                      # (lower, upper) around π as Fractions, + �
   `between(z1, z2)` is the turn from z2 to z1; for |z1|, |z2| < 1 it stays inside (−π, π). The angle θ
   itself (`value`) uses atan and is for display. `circle` (quadrant + pair, with its precision
   guarantees) is unchanged and remains the module for computing with directions.
+- Arithmetic directly on the `Recip` sheet [0, 1), without going back to the amounts: with
+  a = x/(1+x), b = y/(1+y), `p_add(a, b)` = (a + b − 2ab)/(1 − ab) is x + y, `p_mul(a, b)` =
+  ab/(1 − a − b + 2ab) is x × y, `p_recip(a)` = 1 − a is 1/x and `p_div` is x/y (dividing by 0 gives 0,
+  the convention of `ops`). These are ⊞, ⊕, `recip` and `ominus` of `ops` rewritten by a = (1 + t)/2;
+  exact on `Fraction`s. In floats the values crowd near the end (x beyond about 1e16 in float64 cannot
+  be told apart), so "the amount can be recovered" holds for exact arithmetic.
 - `Count` is one sheet with its start written, [1, ∞) with next = now + 1; `stepmap` maps the k-th value
   of one list to the k-th value of another (its inverse: exchange the two).
 - `Recip`, `Angle.xy` / `turn`, `Count` and `stepmap` use + − × ÷ only and are exact on `Fraction`s.
@@ -657,7 +663,7 @@ of the same n are multiplied, do leave the set.
 ## Run
 
 ```bash
-python tests/test_range_maps.py   # 63 checks (incl. sheets and glued types, the difference type, glued real pieces, the gradient at the seam, the folded reading, float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
+python tests/test_range_maps.py   # 64 checks (incl. sheets and glued types, arithmetic on a sheet, the difference type, glued real pieces, the gradient at the seam, the folded reading, float32 range, projective form, ∞ × 0, zero kinds, open end, region formulas, signed vectors)
 python examples/ex1_rows.py       # rows: where median, seen ends and beyond-range values land on t
 python examples/ex2_charts.py     # one n through every chart; closed compositions; convert
 python examples/ex3_ops.py        # ⊕, ⊞, powers and the three points on t; float32: t vs the pair (a, b)
@@ -835,7 +841,7 @@ t = (n − 1)/(n + 1) ∈ [−1, 1)        −1             0          → 1
    6 回の演算の連なりで 1.4 eps 以内、大小の誤り 0、|x| を射影の 3 領域の形で持つ版より約 10 倍速い
    （その版は x − 1 も相対精度で持ったが、それは 1 が基準の量の性質で triproj に任せる）。比は float の範囲のほぼ 2 乗まで（読み出しは float の範囲）。`tp_diff` はその 3 領域の形の差（対の成分は (v, w) の
    一次式なので D・A は 4 つの積の整数係数の和; 誤差なしに分けて補正つきで足す, 1.35 eps）。
-   **一枚と貼り合わせ** `sheets`: 値域を「0 から開いた端までの、符号が一つの一枚」に分け、型を二枚の 0 での貼り合わせとして書く。`Step`（刻みの関数と逆関数: 量 Δ ∈ [0, ∞) → 進み具合 [0, 1); `Recip`・`Tanh`・`Exp`・`Atan`・`Root`・`Power`）・`Sheet`・`Glued`（符号つきの量を二つの側に分ける; `halves` は逆関数つきの活性化関数）・`Truth`（確証 [0, 1) と反証 [0, −1), 両端とも開。`typed` の `Refutable`・`Verifiable` は端に届く別の型で、変えていない）・`Angle`（[0, π) と [0, −π), 量 = tan(θ/2); 向きと回転の合成は四則だけ; π は開いた端）・`Count`・`pi_walk`・`stepmap`。四則だけの部分は Fraction のまま正確。`circle` は変えていない。
+   **一枚と貼り合わせ** `sheets`: 値域を「0 から開いた端までの、符号が一つの一枚」に分け、型を二枚の 0 での貼り合わせとして書く。`Step`（刻みの関数と逆関数: 量 Δ ∈ [0, ∞) → 進み具合 [0, 1); `Recip`・`Tanh`・`Exp`・`Atan`・`Root`・`Power`）・`Sheet`・`Glued`（符号つきの量を二つの側に分ける; `halves` は逆関数つきの活性化関数）・`Truth`（確証 [0, 1) と反証 [0, −1), 両端とも開。`typed` の `Refutable`・`Verifiable` は端に届く別の型で、変えていない）・`Angle`（[0, π) と [0, −π), 量 = tan(θ/2); 向きと回転の合成は四則だけ; π は開いた端）・`Count`・`pi_walk`・`stepmap`・`p_add` / `p_mul` / `p_recip` / `p_div`（Recip の一枚 [0, 1) の上でそのまま行う四則; x + y ↦ (a + b − 2ab)/(1 − ab), x × y ↦ ab/(1 − a − b + 2ab); `ops` の ⊞・⊕ を a = (1 + t)/2 で書き換えたもの）。四則だけの部分は Fraction のまま正確。`circle` は変えていない。
    **型つきの値** `typed`: 値と一緒に型（下限・基準・上限と開閉, 7）を持ち、型の組が定義されていない演算は TypeError。`Size`（[0, ∞), 射影の 3 領域の形）・
    `Real`（[−∞, ∞) の張り合わせ, 入れ替えの形）・`Difference`（差の型 (−∞, ∞): 両端とも開・0 に届く; [0, ∞) の 2 本が 0 を共有し、2 つの大きさ n₊・n₋ で持って引き算は読むときだけ; 符号反転は 2 本の入れ替えで型は変わらない; 比はない）・`Circle`（象限の形）・`Sign`（[−1, 0) ∪ (0, 1], 指数・重み）。真偽値の型 `Refutable`・`Verifiable`（7）は、偽 = −1・真 = +1 の一本の線でも読める: `signed()` で反証型は [−1, 0)、確証型は (0, 1]（否定は符号の反転; `as_sign`・`truth_of_sign` で `Sign` と行き来）。`Statistic`（[0, 1), 確率そのもの; 座標の変換なし）は確からしさの度合いで、0 は「決して起こらない」（反証から `excluding` で置いたときだけ届く; softmax・シグモイドの出力は中に留まる）、1 の「必ず起こる」には届かない。AND・OR を持たず、真偽値の型が決めた範囲の中で選ぶ順位だけを与える。+ − × ÷ は Size どうし・Real どうし、+ − × は Difference どうし（比は 0 で割ると型の外なのでなし）、× ÷ は Circle どうし（回転）、× は Sign
    どうしだけ。黙って変換するのはちょうど埋め込める Size → Difference → Real だけ（Size の差は Difference）。型を変えるのは関数で明示: `difference_to_real`・`real_to_difference`（±∞ は差の型にないので ValueError）・`log`・`exp`（0 に届かない）・`real_abs`・
